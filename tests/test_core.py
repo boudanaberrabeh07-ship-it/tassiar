@@ -1,24 +1,66 @@
-import tempfile,unittest
+import tempfile
+import unittest
 from pathlib import Path
 from tassiar.database import Database
 from tassiar.services import Services,BusinessError
+from tassiar.backup import create_encrypted_backup,restore_encrypted_backup
+
 class CoreTests(unittest.TestCase):
- def setUp(self):
-  self.tmp=tempfile.TemporaryDirectory();self.s=Services(Database(Path(self.tmp.name)/"test.db"))
-  self.s.setup_tenant("محل اختبار","TEST01","admin","مدير","StrongPass123")
-  self.user=self.s.login("TEST01","admin","StrongPass123")
- def tearDown(self):self.tmp.cleanup()
- def test_bad_password(self):
-  with self.assertRaises(BusinessError):self.s.login("TEST01","admin","bad-password")
- def test_sale_updates_stock(self):
-  pid=self.s.add_product(self.user,{"name":"منتج","sku":"P1","barcode":"111","purchase_price":"20","sale_price":"50","quantity":"4"})
-  r=self.s.complete_sale(self.user,[{"product_id":pid,"quantity":2}],100)
-  self.assertEqual(r["total"],100);self.assertEqual(self.s.list_products(self.user["tenant_id"])[0]["quantity"],2)
- def test_no_negative_stock(self):
-  pid=self.s.add_product(self.user,{"name":"منتج","sku":"P2","barcode":"222","sale_price":"50","quantity":"1"})
-  with self.assertRaises(BusinessError):self.s.complete_sale(self.user,[{"product_id":pid,"quantity":2}],100)
-  self.assertEqual(self.s.list_products(self.user["tenant_id"])[0]["quantity"],1)
- def test_tenant_scope(self):
-  self.s.setup_tenant("ثانية","TEST02","admin","مدير ثان","AnotherPass123")
-  self.assertEqual(self.s.list_products(self.user["tenant_id"]),[])
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name)
+        self.s=Services(Database(self.root/"test.db"))
+        self.s.setup_tenant("محل اختبار","TEST01","admin","مدير","StrongPass123!")
+        self.user=self.s.login("TEST01","admin","StrongPass123!")
+    def tearDown(self):self.tmp.cleanup()
+    def product(self,sku="P1",qty=10):
+        return self.s.add_product(self.user,{"name":"منتج "+sku,"sku":sku,"barcode":sku+"-BAR","purchase_price":20,"sale_price":50,"quantity":qty})
+    def test_bad_password(self):
+        with self.assertRaises(BusinessError):self.s.login("TEST01","admin","wrong-password")
+    def test_sale_updates_stock_and_tracks_payment(self):
+        pid=self.product()
+        result=self.s.complete_sale(self.user,[{"product_id":pid,"quantity":2}],120)
+        self.assertEqual((result["total"],result["paid"],result["change"]),(100,100,20))
+        self.assertEqual(self.s.list_products(self.user)[0]["quantity"],8)
+    def test_sale_credit_requires_customer(self):
+        pid=self.product()
+        with self.assertRaises(BusinessError):self.s.complete_sale(self.user,[{"product_id":pid,"quantity":1}],0)
+        cid=self.s.add_party(self.user,"customer","زبون")
+        sale=self.s.complete_sale(self.user,[{"product_id":pid,"quantity":1}],0,customer_id=cid)
+        self.assertEqual(sale["due"],50)
+        self.assertEqual(self.s.list_parties(self.user,"customer")[0]["balance"],50)
+    def test_no_negative_stock(self):
+        pid=self.product(qty=1)
+        with self.assertRaises(BusinessError):self.s.complete_sale(self.user,[{"product_id":pid,"quantity":2}],100)
+        self.assertEqual(self.s.list_products(self.user)[0]["quantity"],1)
+    def test_purchase_increases_stock_and_supplier_debt(self):
+        pid=self.product(qty=0);sid=self.s.add_party(self.user,"supplier","مورد")
+        p=self.s.create_purchase(self.user,[{"product_id":pid,"quantity":5,"unit_cost":30}],supplier_id=sid,paid=50)
+        self.assertEqual(p["due"],100)
+        self.assertEqual(self.s.list_products(self.user)[0]["quantity"],5)
+        self.assertEqual(self.s.list_parties(self.user,"supplier")[0]["balance"],100)
+    def test_expenses_and_profit_report(self):
+        pid=self.product()
+        self.s.complete_sale(self.user,[{"product_id":pid,"quantity":2}],100)
+        self.s.add_expense(self.user,"كراء","إيجار المحل",10)
+        r=self.s.report_summary(self.user,"2000-01-01","2999-12-31")
+        self.assertEqual(r["gross_profit"],60)
+        self.assertEqual(r["estimated_net_profit"],50)
+    def test_cash_session_reconciliation(self):
+        self.s.open_cash(self.user,100)
+        pid=self.product()
+        self.s.complete_sale(self.user,[{"product_id":pid,"quantity":1}],50)
+        result=self.s.close_cash(self.user,150)
+        self.assertEqual(result["difference"],0)
+    def test_tenant_scope(self):
+        self.s.setup_tenant("ثانية","TEST02","admin","مدير ثان","AnotherPass123!")
+        self.assertEqual(self.s.list_products(self.user),[])
+    def test_encrypted_backup_restore(self):
+        self.product()
+        backup=self.root/"backup.tassiar"
+        create_encrypted_backup(self.root/"test.db",backup,"BackupPass123!")
+        restored=self.root/"restored.db"
+        restore_encrypted_backup(backup,restored,"BackupPass123!")
+        self.assertTrue(Database(restored).is_configured())
+        with self.assertRaises(ValueError):restore_encrypted_backup(backup,self.root/"bad.db","IncorrectPass123!")
+
 if __name__=="__main__":unittest.main()
