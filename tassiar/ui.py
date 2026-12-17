@@ -10,8 +10,9 @@ from .database import Database
 from .services import Services, BusinessError
 from .backup import create_encrypted_backup, restore_encrypted_backup
 
-BG="#0b1220"; PANEL="#111c2e"; PANEL2="#17243a"; ACCENT="#19a7a1"
-TEXT="#edf3fa"; MUTED="#9aabc0"; RED="#d65d65"
+BG="#0b1220"; PANEL="#111b2d"; PANEL2="#18263b"; ACCENT="#24b8a9"
+TEXT="#f3f6fb"; MUTED="#91a2b8"; RED="#e06b75"
+BORDER="#26364d"; SURFACE="#0e1727"; GOLD="#e6b566"
 
 class TASSIARApp(tk.Tk):
     def __init__(self):
@@ -19,11 +20,14 @@ class TASSIARApp(tk.Tk):
         self.title("TASSIAR | نظام إدارة المحلات")
         self.geometry("1380x850");self.minsize(1080,700);self.configure(bg=BG)
         self.db=Database();self.s=Services(self.db);self.user=None;self.cart=[]
+        self.option_add("*Font", ("Segoe UI", 10))
         style=ttk.Style(self);style.theme_use("clam")
-        style.configure("Treeview",background=PANEL,foreground=TEXT,fieldbackground=PANEL,rowheight=32,font=("Segoe UI",10),borderwidth=0)
-        style.configure("Treeview.Heading",background=PANEL2,foreground=TEXT,font=("Segoe UI",10,"bold"),relief="flat")
-        style.map("Treeview",background=[("selected",ACCENT)],foreground=[("selected","white")])
-        style.configure("TCombobox",fieldbackground="#0c1728",background=PANEL2,foreground=TEXT)
+        style.configure("Treeview",background=SURFACE,foreground=TEXT,fieldbackground=SURFACE,rowheight=38,font=("Segoe UI",10),borderwidth=0)
+        style.configure("Treeview.Heading",background=PANEL2,foreground="#c8d5e5",font=("Segoe UI",9,"bold"),relief="flat",padding=(12,12))
+        style.map("Treeview",background=[("selected","#174b50")],foreground=[("selected","white")])
+        style.configure("TCombobox",fieldbackground=SURFACE,background=PANEL2,foreground=TEXT,arrowcolor=TEXT,padding=8)
+        style.configure("Vertical.TScrollbar",background=PANEL2,troughcolor=BG,arrowcolor=MUTED,bordercolor=BG)
+        self.configure(bg=BG)
         self.protocol("WM_DELETE_WINDOW",self.destroy)
         self.session_timer=None
         self.bind_all("<Any-KeyPress>",self._touch_session)
@@ -34,22 +38,31 @@ class TASSIARApp(tk.Tk):
         for w in self.winfo_children():w.destroy()
 
     def entry(self,parent,show=None):
-        return tk.Entry(parent,justify="right",font=("Segoe UI",11),bg="#0c1728",fg=TEXT,insertbackground=TEXT,relief="flat",show=show,highlightthickness=1,highlightbackground="#293b54",highlightcolor=ACCENT)
+        return tk.Entry(parent,justify="right",font=("Segoe UI",11),bg=SURFACE,fg=TEXT,insertbackground=TEXT,relief="flat",show=show,highlightthickness=1,highlightbackground=BORDER,highlightcolor=ACCENT)
 
     def button(self,parent,label,command,primary=False):
-        return tk.Button(parent,text=label,command=command,bg=ACCENT if primary else PANEL2,fg="white",activebackground="#138984",activeforeground="white",relief="flat",bd=0,cursor="hand2",font=("Segoe UI",10,"bold"),padx=16,pady=9)
+        return tk.Button(parent,text=label,command=command,bg=ACCENT if primary else PANEL2,fg="#071820" if primary else TEXT,activebackground="#1b9c91",activeforeground="white",relief="flat",bd=0,cursor="hand2",font=("Segoe UI",9,"bold"),padx=17,pady=10)
 
     def field(self,parent,label,default="",show=None):
         tk.Label(parent,text=label,bg=parent.cget("bg"),fg=MUTED,font=("Segoe UI",10,"bold"),anchor="e").pack(fill="x",pady=(8,3))
         e=self.entry(parent,show);e.pack(fill="x",ipady=7);e.insert(0,str(default));return e
 
     def auth_card(self,title,subtitle):
-        self.clear();base=tk.Frame(self,bg=BG);base.pack(fill="both",expand=True)
-        c=tk.Frame(base,bg=PANEL,padx=36,pady=30,highlightthickness=1,highlightbackground="#293b54")
-        c.place(relx=.5,rely=.5,anchor="center",width=450)
-        tk.Label(c,text="TASSIAR",bg=PANEL,fg=ACCENT,font=("Segoe UI",27,"bold")).pack(anchor="e")
-        tk.Label(c,text=title,bg=PANEL,fg=TEXT,font=("Segoe UI",17,"bold")).pack(anchor="e",pady=(12,3))
-        tk.Label(c,text=subtitle,bg=PANEL,fg=MUTED,font=("Segoe UI",10)).pack(anchor="e")
+        self.clear()
+        base=tk.Frame(self,bg=BG);base.pack(fill="both",expand=True)
+        # لوحة جانبية تعريفية تمنح شاشة الدخول هوية منتج متكاملة
+        left=tk.Frame(base,bg="#101f33",width=440);left.pack(side="left",fill="y");left.pack_propagate(False)
+        tk.Label(left,text="T",bg="#101f33",fg=ACCENT,font=("Segoe UI",58,"bold")).pack(anchor="w",padx=48,pady=(120,0))
+        tk.Label(left,text="TASSIAR",bg="#101f33",fg=TEXT,font=("Segoe UI",25,"bold")).pack(anchor="w",padx=52,pady=(2,8))
+        tk.Label(left,text="SMART BUSINESS MANAGEMENT",bg="#101f33",fg=MUTED,font=("Segoe UI",9,"bold")).pack(anchor="w",padx=54)
+        tk.Frame(left,bg=ACCENT,height=3,width=64).pack(anchor="w",padx=54,pady=28)
+        tk.Label(left,text="إدارة أكثر وضوحاً.\nقرارات أفضل كل يوم.",bg="#101f33",fg=TEXT,font=("Segoe UI",20,"bold"),justify="left").pack(anchor="w",padx=52)
+        tk.Label(left,text="نظام محلي لإدارة المبيعات والمخزون\nوالعمليات المالية للمؤسسات الصغيرة.",bg="#101f33",fg=MUTED,font=("Segoe UI",11),justify="left").pack(anchor="w",padx=52,pady=16)
+        right=tk.Frame(base,bg=BG);right.pack(side="left",fill="both",expand=True)
+        c=tk.Frame(right,bg=PANEL,padx=38,pady=34,highlightthickness=1,highlightbackground=BORDER)
+        c.place(relx=.5,rely=.5,anchor="center",width=470)
+        tk.Label(c,text=title,bg=PANEL,fg=TEXT,font=("Segoe UI",20,"bold")).pack(anchor="e",pady=(4,7))
+        tk.Label(c,text=subtitle,bg=PANEL,fg=MUTED,font=("Segoe UI",10)).pack(anchor="e",pady=(0,18))
         return c
 
     def show_setup(self):
@@ -75,34 +88,57 @@ class TASSIARApp(tk.Tk):
         self.button(c,"دخول",go,True).pack(fill="x",pady=(20,0));password.bind("<Return>",lambda _ :go())
 
     def show_main(self):
-        self.clear();self.cart=[]
-        top=tk.Frame(self,bg=PANEL);top.pack(fill="x")
-        tk.Label(top,text="TASSIAR",bg=PANEL,fg=ACCENT,font=("Segoe UI",17,"bold")).pack(side="right",padx=(20,8),pady=13)
-        tk.Label(top,text=self.user["tenant_name"],bg=PANEL,fg=TEXT,font=("Segoe UI",12,"bold")).pack(side="right")
-        tk.Label(top,text=self.user["full_name"]+"  |  "+self.user["role"],bg=PANEL,fg=MUTED).pack(side="right",padx=18)
-        self.button(top,"تسجيل الخروج",self.logout).pack(side="left",padx=14,pady=8)
-        body=tk.Frame(self,bg=BG);body.pack(fill="both",expand=True)
-        nav=tk.Frame(body,bg=PANEL,width=205);nav.pack(side="right",fill="y");nav.pack_propagate(False)
-        self.area=tk.Frame(body,bg=BG,padx=24,pady=22);self.area.pack(side="left",fill="both",expand=True)
-        items=[("لوحة التحكم",self.dashboard,("manager","seller","stock","accountant")),
-               ("نقطة البيع",self.pos,("manager","seller")),
-               ("الفواتير والمبيعات",self.sales,("manager","seller","accountant")),
-               ("المنتجات والمخزون",self.products,("manager","stock")),
-               ("المشتريات",self.purchases,("manager","stock","accountant")),
-               ("الزبائن",lambda:self.parties("customer"),("manager","seller","accountant")),
-               ("الموردون",lambda:self.parties("supplier"),("manager","stock","accountant")),
-               ("المصاريف",self.expenses,("manager","accountant")),
-               ("الصندوق",self.cash,("manager","seller")),
-               ("التقارير والأرباح",self.reports,("manager","accountant")),
-               ("المستخدمون",self.users,("manager",)),
-               ("سجل التدقيق",self.audit_view,("manager","accountant")),
-               ("تغيير كلمة المرور",self.password_change,("manager","seller","stock","accountant")),
-               ("النسخ الاحتياطي",self.backups,("manager",))]
-        for label,fn,roles in items:
+        self.clear();self.cart=[];self._nav_items={}
+        shell=tk.Frame(self,bg=BG);shell.pack(fill="both",expand=True)
+        # شريط علوي ثابت
+        top=tk.Frame(shell,bg=PANEL,height=72,highlightthickness=1,highlightbackground=BORDER)
+        top.pack(side="top",fill="x");top.pack_propagate(False)
+        brand=tk.Frame(top,bg=PANEL);brand.pack(side="right",padx=24)
+        tk.Label(brand,text="T",bg=PANEL,fg=ACCENT,font=("Segoe UI",24,"bold")).pack(side="right",padx=(0,9))
+        tk.Label(brand,text="TASSIAR",bg=PANEL,fg=TEXT,font=("Segoe UI",15,"bold")).pack(side="right")
+        tk.Frame(top,bg=BORDER,width=1,height=34).pack(side="right",padx=20,pady=18)
+        tk.Label(top,text=self.user["tenant_name"],bg=PANEL,fg=TEXT,font=("Segoe UI",11,"bold")).pack(side="right")
+        userbox=tk.Frame(top,bg=PANEL);userbox.pack(side="left",padx=22)
+        tk.Label(userbox,text=self.user["full_name"],bg=PANEL,fg=TEXT,font=("Segoe UI",10,"bold")).pack(side="right",padx=8)
+        tk.Label(userbox,text=self.user["role"],bg=PANEL,fg=MUTED,font=("Segoe UI",9)).pack(side="right")
+        self.button(top,"تسجيل الخروج",self.logout).pack(side="left",padx=18,pady=14)
+        content=tk.Frame(shell,bg=BG);content.pack(fill="both",expand=True)
+        nav=tk.Frame(content,bg=PANEL,width=238,highlightthickness=1,highlightbackground=BORDER)
+        nav.pack(side="right",fill="y");nav.pack_propagate(False)
+        tk.Label(nav,text="مساحة العمل",bg=PANEL,fg=MUTED,font=("Segoe UI",9,"bold"),anchor="e").pack(fill="x",padx=20,pady=(24,10))
+        self.area=tk.Frame(content,bg=BG,padx=30,pady=26);self.area.pack(side="left",fill="both",expand=True)
+        items=[("لوحة التحكم","⌂",self.dashboard,("manager","seller","stock","accountant")),
+               ("نقطة البيع","＋",self.pos,("manager","seller")),
+               ("الفواتير والمبيعات","▤",self.sales,("manager","seller","accountant")),
+               ("المنتجات والمخزون","▦",self.products,("manager","stock")),
+               ("المشتريات","⇩",self.purchases,("manager","stock","accountant")),
+               ("الزبائن","♙",lambda:self.parties("customer"),("manager","seller","accountant")),
+               ("الموردون","♧",lambda:self.parties("supplier"),("manager","stock","accountant")),
+               ("المصاريف","−",self.expenses,("manager","accountant")),
+               ("الصندوق","▣",self.cash,("manager","seller")),
+               ("التقارير والأرباح","▥",self.reports,("manager","accountant")),
+               ("المستخدمون","♧",self.users,("manager",)),
+               ("سجل التدقيق","◷",self.audit_view,("manager","accountant")),
+               ("تغيير كلمة المرور","⚿",self.password_change,("manager","seller","stock","accountant")),
+               ("النسخ الاحتياطي","↥",self.backups,("manager",))]
+        for label,ico,fn,roles in items:
             if self.user["role"] in roles:
-                tk.Button(nav,text=label,command=fn,bg=PANEL,fg=TEXT,activebackground=PANEL2,activeforeground="white",relief="flat",anchor="e",font=("Segoe UI",10,"bold"),padx=17,pady=13).pack(fill="x")
-        self.dashboard()
+                b=tk.Button(nav,text=f"{ico}    {label}",command=lambda f=fn,l=label:self.navigate(f,l),
+                    bg=PANEL,fg=MUTED,activebackground=PANEL2,activeforeground=TEXT,
+                    relief="flat",bd=0,anchor="e",font=("Segoe UI",10,"bold"),
+                    padx=20,pady=12,cursor="hand2")
+                b.pack(fill="x",padx=10,pady=2);self._nav_items[label]=b
+        tk.Frame(nav,bg=BORDER,height=1).pack(fill="x",padx=18,pady=18)
+        tk.Label(nav,text="TASSIAR BUSINESS SUITE",bg=PANEL,fg="#60738d",font=("Segoe UI",8,"bold")).pack(side="bottom",pady=18)
+        self.navigate(self.dashboard,"لوحة التحكم")
         self._touch_session()
+
+    def navigate(self,fn,label):
+        for name,button in self._nav_items.items():
+            active=name==label
+            button.configure(bg="#173b43" if active else PANEL,fg=ACCENT if active else MUTED,
+                             activebackground="#173b43" if active else PANEL2)
+        fn()
 
     def _touch_session(self,event=None):
         if self.user:
@@ -125,8 +161,10 @@ class TASSIARApp(tk.Tk):
         for w in self.area.winfo_children():w.destroy()
 
     def heading(self,title,subtitle=""):
-        tk.Label(self.area,text=title,bg=BG,fg=TEXT,font=("Segoe UI",22,"bold"),anchor="e").pack(fill="x")
-        if subtitle:tk.Label(self.area,text=subtitle,bg=BG,fg=MUTED,font=("Segoe UI",10),anchor="e").pack(fill="x",pady=(4,16))
+        head=tk.Frame(self.area,bg=BG);head.pack(fill="x",pady=(0,20))
+        tk.Label(head,text="TASSIAR  /  WORKSPACE",bg=BG,fg=ACCENT,font=("Segoe UI",8,"bold"),anchor="e").pack(fill="x")
+        tk.Label(head,text=title,bg=BG,fg=TEXT,font=("Segoe UI",24,"bold"),anchor="e").pack(fill="x",pady=(5,2))
+        if subtitle:tk.Label(head,text=subtitle,bg=BG,fg=MUTED,font=("Segoe UI",10),anchor="e").pack(fill="x",pady=(2,0))
 
     def dialog(self,title,fields,on_save,width=470):
         w=tk.Toplevel(self);w.title(title);w.geometry(f"{width}x{min(780,180+len(fields)*76)}")
@@ -149,25 +187,52 @@ class TASSIARApp(tk.Tk):
         self.button(w,"حفظ",save,True).pack(fill="x",padx=22,pady=18)
 
     def table(self,columns,rows):
-        frame=tk.Frame(self.area,bg=BG);frame.pack(fill="both",expand=True,pady=8)
-        tree=ttk.Treeview(frame,columns=[x[0] for x in columns],show="headings")
-        for key,label,width in columns:tree.heading(key,text=label);tree.column(key,anchor="e",width=width)
-        sy=ttk.Scrollbar(frame,orient="vertical",command=tree.yview);tree.configure(yscrollcommand=sy.set)
-        tree.pack(side="left",fill="both",expand=True);sy.pack(side="right",fill="y")
-        for row in rows:tree.insert("","end",iid=str(row.get("id",len(tree.get_children()))),values=[row.get(x[0],"") for x in columns])
+        outer=tk.Frame(self.area,bg=PANEL,highlightthickness=1,highlightbackground=BORDER)
+        outer.pack(fill="both",expand=True,pady=8)
+        tree=ttk.Treeview(outer,columns=[x[0] for x in columns],show="headings")
+        for key,label,width in columns:
+            tree.heading(key,text=label);tree.column(key,anchor="e",width=width,minwidth=55)
+        sy=ttk.Scrollbar(outer,orient="vertical",command=tree.yview,style="Vertical.TScrollbar")
+        sx=ttk.Scrollbar(outer,orient="horizontal",command=tree.xview)
+        tree.configure(yscrollcommand=sy.set,xscrollcommand=sx.set)
+        tree.grid(row=0,column=0,sticky="nsew",padx=(8,0),pady=8)
+        sy.grid(row=0,column=1,sticky="ns",pady=8,padx=(0,8))
+        sx.grid(row=1,column=0,sticky="ew",padx=(8,0))
+        outer.rowconfigure(0,weight=1);outer.columnconfigure(0,weight=1)
+        tree.tag_configure("odd",background="#111d30");tree.tag_configure("even",background="#0d1828")
+        for i,row in enumerate(rows):
+            tree.insert("","end",iid=str(row.get("id",i)),values=[row.get(x[0],"") for x in columns],tags=("odd" if i%2 else "even",))
         return tree
 
     def dashboard(self):
-        self.clear_area();self.heading("لوحة التحكم","مؤشرات التشغيل اليومية — القيم بالدينار الجزائري")
+        self.clear_area();self.heading("لوحة التحكم","نظرة تشغيلية سريعة على أداء المؤسسة — جميع القيم بالدينار الجزائري")
         d=self.s.dashboard(self.user)
-        cards=[("مبيعات اليوم",f'{d["sales"]:,} دج'),("الفواتير",d["invoices"]),("المنتجات",d["products"]),("قيمة المخزون",f'{d["stock_value"]:,} دج'),("ديون الزبائن الجديدة",f'{d["receivables"]:,} دج'),("مصاريف اليوم",f'{d["expenses"]:,} دج'),("تنبيهات المخزون",d["low_stock"])]
+        welcome=tk.Frame(self.area,bg="#14283b",padx=22,pady=18,highlightthickness=1,highlightbackground="#24465a")
+        welcome.pack(fill="x",pady=(0,18))
+        tk.Label(welcome,text="مرحباً، "+self.user["full_name"],bg="#14283b",fg=TEXT,font=("Segoe UI",15,"bold"),anchor="e").pack(fill="x")
+        tk.Label(welcome,text="إليك ملخص النشاط المسجل في النظام.",bg="#14283b",fg=MUTED,font=("Segoe UI",10),anchor="e").pack(fill="x",pady=(5,0))
+        cards=[("مبيعات اليوم",f'{d["sales"]:,} دج',"إجمالي قيمة المبيعات"),
+               ("الفواتير",str(d["invoices"]),"عدد الفواتير المسجلة"),
+               ("المنتجات",str(d["products"]),"أصناف في قاعدة البيانات"),
+               ("قيمة المخزون",f'{d["stock_value"]:,} دج',"حسب تكلفة الشراء"),
+               ("ديون الزبائن",f'{d["receivables"]:,} دج',"مبالغ مستحقة التحصيل"),
+               ("مصاريف اليوم",f'{d["expenses"]:,} دج',"المصاريف المسجلة اليوم"),
+               ("تنبيهات المخزون",str(d["low_stock"]),"أصناف عند حد إعادة الطلب")]
         grid=tk.Frame(self.area,bg=BG);grid.pack(fill="x")
-        for i,(label,value) in enumerate(cards):
-            card=tk.Frame(grid,bg=PANEL,padx=18,pady=18);card.grid(row=i//3,column=2-i%3,sticky="nsew",padx=6,pady=6)
-            tk.Label(card,text=label,bg=PANEL,fg=MUTED).pack(anchor="e")
-            tk.Label(card,text=str(value),bg=PANEL,fg=ACCENT,font=("Segoe UI",18,"bold")).pack(anchor="e",pady=(8,0))
-        for i in range(3):grid.columnconfigure(i,weight=1)
-        tk.Label(self.area,text="تنبيه محاسبي: الربح الظاهر في التقارير تقديري تشغيلي، وليس بديلاً عن المحاسبة القانونية والضرائب.",bg=BG,fg=MUTED,anchor="e").pack(fill="x",pady=18)
+        for i,(label,value,note) in enumerate(cards):
+            card=tk.Frame(grid,bg=PANEL,padx=18,pady=17,highlightthickness=1,highlightbackground=BORDER)
+            card.grid(row=i//4,column=3-i%4,sticky="nsew",padx=6,pady=6)
+            tk.Frame(card,bg=ACCENT if i in (0,6) else "#40536b",height=3).pack(fill="x",pady=(0,13))
+            tk.Label(card,text=label,bg=PANEL,fg=MUTED,font=("Segoe UI",9,"bold"),anchor="e").pack(fill="x")
+            tk.Label(card,text=str(value),bg=PANEL,fg=ACCENT if i in (0,6) else TEXT,font=("Segoe UI",19,"bold"),anchor="e").pack(fill="x",pady=(8,4))
+            tk.Label(card,text=note,bg=PANEL,fg="#71839b",font=("Segoe UI",8),anchor="e").pack(fill="x")
+        for i in range(4):grid.columnconfigure(i,weight=1)
+        lower=tk.Frame(self.area,bg=BG);lower.pack(fill="x",pady=(16,0))
+        info=tk.Frame(lower,bg=PANEL,padx=18,pady=16,highlightthickness=1,highlightbackground=BORDER)
+        info.pack(fill="x")
+        tk.Label(info,text="معلومة تشغيلية",bg=PANEL,fg=TEXT,font=("Segoe UI",11,"bold"),anchor="e").pack(fill="x")
+        tk.Label(info,text="حافظ على إغلاق وردية الصندوق يومياً، ونفّذ نسخة احتياطية مشفرة بانتظام.",bg=PANEL,fg=MUTED,font=("Segoe UI",9),anchor="e").pack(fill="x",pady=(7,0))
+        tk.Label(self.area,text="تنبيه محاسبي: الربح الظاهر في التقارير تقديري تشغيلي، وليس بديلاً عن المحاسبة القانونية والضرائب.",bg=BG,fg="#71839b",font=("Segoe UI",8),anchor="e").pack(fill="x",pady=14)
 
     def products(self):
         self.clear_area();self.heading("المنتجات والمخزون","إدارة الأسعار والباركود والكميات وحركات المخزون")
