@@ -307,23 +307,30 @@ class Services:
             c.execute("BEGIN IMMEDIATE")
             sale=c.execute("SELECT * FROM sales WHERE id=? AND tenant_id=? AND status='completed'",(sale_id,tid)).fetchone()
             if not sale:raise BusinessError("الفاتورة غير موجودة.")
-            normalized=[];total=0
+            normalized=[];total=0;returned_cost=0
             for it in items:
                 pid=int(it["product_id"]);qty=int(it["quantity"])
-                sold=c.execute("SELECT quantity,unit_price FROM sale_items WHERE sale_id=? AND product_id=?",(sale_id,pid)).fetchone()
+                sold=c.execute("SELECT quantity,unit_price,unit_cost FROM sale_items WHERE sale_id=? AND product_id=?",(sale_id,pid)).fetchone()
                 returned=c.execute("SELECT COALESCE(SUM(ri.quantity),0) q FROM stock_return_items ri JOIN stock_returns r ON r.id=ri.return_id WHERE r.sale_id=? AND ri.product_id=?",(sale_id,pid)).fetchone()["q"]
                 if not sold or qty<=0 or qty>sold["quantity"]-returned:raise BusinessError("كمية الإرجاع تتجاوز الكمية المباعة.")
-                line=qty*sold["unit_price"];total+=line;normalized.append((pid,qty,sold["unit_price"]))
+                line=qty*sold["unit_price"];cost=qty*sold["unit_cost"]
+                total+=line;returned_cost+=cost;normalized.append((pid,qty,sold["unit_price"],sold["unit_cost"]))
             cur=c.execute("INSERT INTO stock_returns(tenant_id,sale_id,user_id,reason,total) VALUES(?,?,?,?,?)",(tid,sale_id,user["id"],reason.strip(),total));rid=cur.lastrowid
-            for pid,qty,price in normalized:
-                c.execute("INSERT INTO stock_return_items(return_id,product_id,quantity,unit_price) VALUES(?,?,?,?)",(rid,pid,qty,price))
+            for pid,qty,price,cost in normalized:
+                c.execute("INSERT INTO stock_return_items(return_id,product_id,quantity,unit_price,unit_cost) VALUES(?,?,?,?,?)",(rid,pid,qty,price,cost))
                 c.execute("UPDATE products SET quantity=quantity+? WHERE id=? AND tenant_id=?",(qty,pid,tid))
                 c.execute("INSERT INTO stock_movements(tenant_id,product_id,user_id,movement_type,quantity_delta,reason,reference) VALUES(?,?,?,?,?,?,?)",(tid,pid,user["id"],"إرجاع بيع",qty,reason.strip(),str(sale_id)))
+            refund=total
             if sale["customer_id"]:
-                c.execute("INSERT INTO customer_ledger(tenant_id,customer_id,user_id,direction,amount,description,reference) VALUES(?,?,?,?,?,?,?)",(tid,sale["customer_id"],user["id"],"credit",total,"إرجاع مبيعات",str(sale_id)))
-            if sale["payment_method"]=="نقدي":self._cash_tx(c,user,"out","استرجاع مبيعات",total,str(sale_id))
+                due=c.execute("SELECT COALESCE(SUM(CASE WHEN direction='debit' THEN amount ELSE -amount END),0) balance FROM customer_ledger WHERE tenant_id=? AND customer_id=? AND reference=?",(tid,sale["customer_id"],sale["invoice_no"])).fetchone()["balance"]
+                debt_reduction=min(total,max(0,due))
+                if debt_reduction:
+                    c.execute("INSERT INTO customer_ledger(tenant_id,customer_id,user_id,direction,amount,description,reference) VALUES(?,?,?,?,?,?,?)",(tid,sale["customer_id"],user["id"],"credit",debt_reduction,"تخفيض دين بسبب إرجاع",sale["invoice_no"]))
+                refund=total-debt_reduction
+            if refund and sale["payment_method"]=="نقدي":self._cash_tx(c,user,"out","استرجاع مبيعات",refund,str(sale_id))
             self.audit(tid,user["id"],"إرجاع بيع","sale_return",rid,reason,c)
-            return {"id":rid,"total":total}
+            return {"id":rid,"total":total,"debt_reduction":total-refund,"refund":refund,"returned_cost":returned_cost}
+
 
     def dashboard(self,user):
         tid=user["tenant_id"]
@@ -340,40 +347,10 @@ class Services:
         with self.db.connect() as c:
             sales=c.execute("SELECT COUNT(*) invoices,COALESCE(SUM(total),0) revenue,COALESCE(SUM(paid),0) collected FROM sales WHERE tenant_id=? AND status='completed' AND date(created_at) BETWEEN ? AND ?",(tid,start_date,end_date)).fetchone()
             costs=c.execute("SELECT COALESCE(SUM(si.quantity*si.unit_cost),0) cost FROM sale_items si JOIN sales s ON s.id=si.sale_id WHERE s.tenant_id=? AND s.status='completed' AND date(s.created_at) BETWEEN ? AND ?",(tid,start_date,end_date)).fetchone()
+            returns=c.execute("SELECT COALESCE(SUM(r.total),0) revenue,COALESCE(SUM(ri.quantity*ri.unit_cost),0) cost FROM stock_returns r LEFT JOIN stock_return_items ri ON ri.return_id=r.id WHERE r.tenant_id=? AND date(r.created_at) BETWEEN ? AND ?",(tid,start_date,end_date)).fetchone()
             expenses=c.execute("SELECT COALESCE(SUM(amount),0) amount FROM expenses WHERE tenant_id=? AND date(expense_date) BETWEEN ? AND ?",(tid,start_date,end_date)).fetchone()
             purchases=c.execute("SELECT COALESCE(SUM(total),0) amount FROM purchases WHERE tenant_id=? AND date(created_at) BETWEEN ? AND ?",(tid,start_date,end_date)).fetchone()
-        gross=sales["revenue"]-costs["cost"]
-        return {"invoices":sales["invoices"],"revenue":sales["revenue"],"collected":sales["collected"],"cost_of_goods":costs["cost"],"gross_profit":gross,"expenses":expenses["amount"],"estimated_net_profit":gross-expenses["amount"],"purchases":purchases["amount"]}
-
-
-    def list_sales(self,user,search=""):
-        self.require(user,"manager","seller","accountant")
-        term="%"+search.strip()+"%"
-        with self.db.connect() as c:
-            rows=c.execute("SELECT s.id,s.invoice_no,s.created_at,s.total,s.paid,s.total-s.paid due,s.payment_method,s.status,COALESCE(cu.name,'زبون نقدي') customer FROM sales s LEFT JOIN customers cu ON cu.id=s.customer_id WHERE s.tenant_id=? AND (s.invoice_no LIKE ? OR cu.name LIKE ?) ORDER BY s.id DESC LIMIT 500",(user["tenant_id"],term,term)).fetchall()
-        return [dict(r) for r in rows]
-
-    def sale_items(self,user,sale_id):
-        with self.db.connect() as c:
-            sale=c.execute("SELECT id FROM sales WHERE id=? AND tenant_id=?",(sale_id,user["tenant_id"])).fetchone()
-            if not sale:raise BusinessError("الفاتورة غير موجودة.")
-            return [dict(r) for r in c.execute("SELECT product_id,product_name,quantity,unit_price,unit_cost,line_total FROM sale_items WHERE sale_id=?",(sale_id,))]
-
-    def list_purchases(self,user):
-        self.require(user,"manager","stock","accountant")
-        with self.db.connect() as c:
-            return [dict(r) for r in c.execute("SELECT p.id,p.purchase_no,p.created_at,p.total,p.paid,p.total-p.paid due,COALESCE(s.name,'') supplier FROM purchases p LEFT JOIN suppliers s ON s.id=p.supplier_id WHERE p.tenant_id=? ORDER BY p.id DESC LIMIT 500",(user["tenant_id"],))]
-
-    def list_expenses(self,user):
-        self.require(user,"manager","accountant")
-        with self.db.connect() as c:
-            return [dict(r) for r in c.execute("SELECT id,category,description,amount,payment_method,expense_date FROM expenses WHERE tenant_id=? ORDER BY id DESC LIMIT 500",(user["tenant_id"],))]
-
-    def list_stock_movements(self,user,product_id=None):
-        self.require(user,"manager","stock","accountant")
-        with self.db.connect() as c:
-            if product_id:
-                rows=c.execute("SELECT m.id,p.name,m.movement_type,m.quantity_delta,m.reason,m.reference,m.created_at FROM stock_movements m JOIN products p ON p.id=m.product_id WHERE m.tenant_id=? AND m.product_id=? ORDER BY m.id DESC LIMIT 500",(user["tenant_id"],product_id)).fetchall()
-            else:
-                rows=c.execute("SELECT m.id,p.name,m.movement_type,m.quantity_delta,m.reason,m.reference,m.created_at FROM stock_movements m JOIN products p ON p.id=m.product_id WHERE m.tenant_id=? ORDER BY m.id DESC LIMIT 500",(user["tenant_id"],)).fetchall()
-        return [dict(r) for r in rows]
+        revenue=sales["revenue"]-returns["revenue"]
+        cost=costs["cost"]-returns["cost"]
+        gross=revenue-cost
+        return {"invoices":sales["invoices"],"revenue":revenue,"gross_sales":sales["revenue"],"returns":returns["revenue"],"collected":sales["collected"],"cost_of_goods":cost,"gross_profit":gross,"expenses":expenses["amount"],"estimated_net_profit":gross-expenses["amount"],"purchases":purchases["amount"]}
