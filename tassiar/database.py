@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS cash_transactions(id INTEGER PRIMARY KEY,tenant_id IN
 CREATE TABLE IF NOT EXISTS customer_ledger(id INTEGER PRIMARY KEY,tenant_id INTEGER NOT NULL REFERENCES tenants(id),customer_id INTEGER NOT NULL REFERENCES customers(id),user_id INTEGER REFERENCES users(id),direction TEXT NOT NULL CHECK(direction IN ('debit','credit')),amount INTEGER NOT NULL CHECK(amount>0),description TEXT NOT NULL,reference TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS supplier_ledger(id INTEGER PRIMARY KEY,tenant_id INTEGER NOT NULL REFERENCES tenants(id),supplier_id INTEGER NOT NULL REFERENCES suppliers(id),user_id INTEGER REFERENCES users(id),direction TEXT NOT NULL CHECK(direction IN ('debit','credit')),amount INTEGER NOT NULL CHECK(amount>0),description TEXT NOT NULL,reference TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS stock_returns(id INTEGER PRIMARY KEY,tenant_id INTEGER NOT NULL REFERENCES tenants(id),sale_id INTEGER NOT NULL REFERENCES sales(id),user_id INTEGER NOT NULL REFERENCES users(id),reason TEXT NOT NULL,total INTEGER NOT NULL,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
-CREATE TABLE IF NOT EXISTS stock_return_items(id INTEGER PRIMARY KEY,return_id INTEGER NOT NULL REFERENCES stock_returns(id),product_id INTEGER NOT NULL REFERENCES products(id),quantity INTEGER NOT NULL,unit_price INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS stock_return_items(id INTEGER PRIMARY KEY,return_id INTEGER NOT NULL REFERENCES stock_returns(id),product_id INTEGER NOT NULL REFERENCES products(id),quantity INTEGER NOT NULL,unit_price INTEGER NOT NULL,unit_cost INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS audit_logs(id INTEGER PRIMARY KEY,tenant_id INTEGER NOT NULL REFERENCES tenants(id),user_id INTEGER REFERENCES users(id),action TEXT NOT NULL,entity TEXT NOT NULL,entity_id TEXT,details TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE INDEX IF NOT EXISTS idx_sales_date ON sales(tenant_id,created_at);
 CREATE INDEX IF NOT EXISTS idx_audit_tenant_date ON audit_logs(tenant_id,created_at);
@@ -35,7 +35,7 @@ class Database:
             conn.executescript(SCHEMA)
             self._migrate(conn)
     def _migrate(self, conn):
-        additions = {"sales":{"customer_id":"INTEGER REFERENCES customers(id)"},"sale_items":{"unit_cost":"INTEGER NOT NULL DEFAULT 0"},"users":{"failed_attempts":"INTEGER NOT NULL DEFAULT 0","locked_until":"TEXT"}}
+        additions = {"sales":{"customer_id":"INTEGER REFERENCES customers(id)"},"sale_items":{"unit_cost":"INTEGER NOT NULL DEFAULT 0"},"stock_return_items":{"unit_cost":"INTEGER NOT NULL DEFAULT 0"},"users":{"failed_attempts":"INTEGER NOT NULL DEFAULT 0","locked_until":"TEXT"}}
         for table, columns in additions.items():
             present = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
             for name, declaration in columns.items():
