@@ -2,7 +2,7 @@ name: TASSIAR Windows build
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, "development/**"]
 jobs:
   build-windows:
     runs-on: windows-latest
@@ -11,8 +11,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install packager
-        run: python -m pip install --upgrade pyinstaller
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt pyinstaller
       - name: Build executable
         run: pyinstaller --noconfirm --clean --onefile --windowed --name TASSIAR main.py
       - name: Upload Windows executable
