@@ -22,8 +22,11 @@ def create_encrypted_backup(database_path,destination,password,database_key):
     source=Path(database_path);destination=Path(destination);destination.parent.mkdir(parents=True,exist_ok=True)
     fd,tmp=tempfile.mkstemp(suffix=".sqlite3");os.close(fd);tmp_path=Path(tmp)
     try:
-        with _open_encrypted(source,database_key) as src,sqlcipher.connect(str(tmp_path)) as dst:
-            src.backup(dst)
+        with _open_encrypted(source,database_key) as src:
+            src.execute("ATTACH DATABASE ? AS plaintext KEY ''",(str(tmp_path),))
+            src.execute("SELECT sqlcipher_export('plaintext')")
+            src.execute("DETACH DATABASE plaintext")
+        with sqlite3.connect(tmp_path) as dst:
             if dst.execute("PRAGMA integrity_check").fetchone()[0]!="ok":raise ValueError("قاعدة البيانات غير سليمة؛ أُلغي النسخ الاحتياطي.")
         raw=tmp_path.read_bytes()
         import secrets
@@ -48,8 +51,11 @@ def restore_encrypted_backup(backup_path,database_path,password,database_key):
     encrypted=destination.with_suffix(destination.suffix+".restore")
     try:
         plain.write_bytes(raw)
-        with sqlcipher.connect(str(plain)) as src, _open_encrypted(encrypted,database_key) as dst:
-            src.backup(dst)
+        with sqlcipher.connect(str(plain)) as src:
+            src.execute("ATTACH DATABASE ? AS encrypted KEY \"x'"+database_key.hex()+"'\"",(str(encrypted),))
+            src.execute("SELECT sqlcipher_export('encrypted')")
+            src.execute("DETACH DATABASE encrypted")
+        with _open_encrypted(encrypted,database_key) as dst:
             if dst.execute("PRAGMA integrity_check").fetchone()[0]!="ok":raise ValueError("قاعدة البيانات داخل النسخة غير سليمة.")
             if not dst.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='tenants'").fetchone():raise ValueError("النسخة لا تحتوي على قاعدة TASSIAR.")
         Path(str(destination)+"-wal").unlink(missing_ok=True)
