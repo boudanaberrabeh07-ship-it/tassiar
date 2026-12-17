@@ -179,9 +179,11 @@ class Services:
         if not items:raise BusinessError("الفاتورة فارغة.")
         tid,uid=user["tenant_id"],user["id"];paid=_money(paid,"المبلغ المستلم");discount=_money(discount,"التخفيض")
         with self.db.connect() as c:
-            c.execute("BEGIN IMMEDIATE");normalized=[];subtotal=0
+            c.execute("BEGIN IMMEDIATE");normalized=[];subtotal=0;seen_products=set()
             for item in items:
                 pid,qty=int(item["product_id"]),int(item["quantity"])
+                if pid in seen_products:raise BusinessError("لا تكرر المنتج في الفاتورة؛ اجمع الكمية في سطر واحد.")
+                seen_products.add(pid)
                 if qty<=0:raise BusinessError("الكمية يجب أن تكون أكبر من صفر.")
                 p=c.execute("SELECT id,name,sale_price,purchase_price,quantity FROM products WHERE id=? AND tenant_id=? AND active=1",(pid,tid)).fetchone()
                 if not p:raise BusinessError("المنتج غير موجود.")
