@@ -23,8 +23,11 @@ def create_encrypted_backup(database_path,destination,password):
         salt=secrets.token_bytes(16);nonce=secrets.token_bytes(12)
         encrypted=AESGCM(_key(password,salt)).encrypt(nonce,raw,MAGIC)
         temp=destination.with_suffix(destination.suffix+".tmp")
-        temp.write_bytes(MAGIC+salt+nonce+encrypted)
-        os.replace(temp,destination)
+        try:
+            temp.write_bytes(MAGIC+salt+nonce+encrypted)
+            os.replace(temp,destination)
+        finally:
+            temp.unlink(missing_ok=True)
         return destination
     finally:
         tmp_path.unlink(missing_ok=True)
@@ -38,6 +41,8 @@ def restore_encrypted_backup(backup_path,database_path,password):
     destination=Path(database_path);destination.parent.mkdir(parents=True,exist_ok=True)
     temp=destination.with_suffix(destination.suffix+".restore")
     try:
+        Path(str(destination)+"-wal").unlink(missing_ok=True)
+        Path(str(destination)+"-shm").unlink(missing_ok=True)
         temp.write_bytes(raw)
         with sqlite3.connect(temp) as conn:
             if conn.execute("PRAGMA integrity_check").fetchone()[0]!="ok":raise ValueError("قاعدة البيانات داخل النسخة غير سليمة.")
