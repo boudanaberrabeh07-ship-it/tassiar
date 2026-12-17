@@ -1,8 +1,10 @@
 from pathlib import Path
 import os
-import sqlite3
-DB_PATH = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "TASSIAR" / "tassiar.db"
-SCHEMA = """
+import tempfile
+import sqlcipher3.dbapi2 as sqlite3
+from .key_store import load_or_create_key
+DB_PATH=Path(os.environ.get("LOCALAPPDATA",str(Path.home())))/"TASSIAR"/"tassiar.db"
+SCHEMA = """"
 CREATE TABLE IF NOT EXISTS tenants(id INTEGER PRIMARY KEY,name TEXT NOT NULL,code TEXT NOT NULL UNIQUE,currency TEXT NOT NULL DEFAULT 'DZD',active INTEGER NOT NULL DEFAULT 1,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,tenant_id INTEGER NOT NULL REFERENCES tenants(id),username TEXT NOT NULL,full_name TEXT NOT NULL,password_hash TEXT NOT NULL,role TEXT NOT NULL DEFAULT 'manager' CHECK(role IN ('manager','seller','stock','accountant')),active INTEGER NOT NULL DEFAULT 1,failed_attempts INTEGER NOT NULL DEFAULT 0,locked_until TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP,UNIQUE(tenant_id,username));
 CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY,tenant_id INTEGER NOT NULL REFERENCES tenants(id),sku TEXT NOT NULL,barcode TEXT,name TEXT NOT NULL,category TEXT NOT NULL DEFAULT '',unit TEXT NOT NULL DEFAULT 'قطعة',purchase_price INTEGER NOT NULL DEFAULT 0 CHECK(purchase_price>=0),sale_price INTEGER NOT NULL DEFAULT 0 CHECK(sale_price>=0),wholesale_price INTEGER NOT NULL DEFAULT 0 CHECK(wholesale_price>=0),quantity INTEGER NOT NULL DEFAULT 0 CHECK(quantity>=0),min_quantity INTEGER NOT NULL DEFAULT 0 CHECK(min_quantity>=0),active INTEGER NOT NULL DEFAULT 1,created_at TEXT DEFAULT CURRENT_TIMESTAMP,updated_at TEXT DEFAULT CURRENT_TIMESTAMP,UNIQUE(tenant_id,sku),UNIQUE(tenant_id,barcode));
@@ -28,22 +30,54 @@ CREATE INDEX IF NOT EXISTS idx_sales_date ON sales(tenant_id,created_at);
 CREATE INDEX IF NOT EXISTS idx_audit_tenant_date ON audit_logs(tenant_id,created_at);
 """
 class Database:
-    def __init__(self, path=None):
-        self.path = Path(path) if path else DB_PATH
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+    def __init__(self,path=None,key=None):
+        self.path=Path(path) if path else DB_PATH
+        self.path.parent.mkdir(parents=True,exist_ok=True)
+        self.key_path=self.path.with_suffix(self.path.suffix+".key")
+        self.key=key or load_or_create_key(self.key_path,self.path.exists())
+        if key is not None and not self.key_path.exists():
+            # Used by controlled restore/tests; persist the key using the platform protector.
+            load_or_create_key(self.key_path,False)
+            if os.name!="nt":self.key_path.write_bytes(self.key)
+        if self.path.exists() and self.path.read_bytes()[:16]==b"SQLite format 3\\x00":
+            self._encrypt_legacy_database()
         with self.connect() as conn:
             conn.executescript(SCHEMA)
             self._migrate(conn)
-    def _migrate(self, conn):
-        additions = {"sales":{"customer_id":"INTEGER REFERENCES customers(id)"},"sale_items":{"unit_cost":"INTEGER NOT NULL DEFAULT 0"},"stock_return_items":{"unit_cost":"INTEGER NOT NULL DEFAULT 0"},"users":{"failed_attempts":"INTEGER NOT NULL DEFAULT 0","locked_until":"TEXT"}}
-        for table, columns in additions.items():
-            present = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
-            for name, declaration in columns.items():
-                if name not in present: conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {declaration}")
+    def _encrypt_legacy_database(self):
+        fd,name=tempfile.mkstemp(suffix=".encrypted",dir=self.path.parent);os.close(fd)
+        target=Path(name)
+        legacy=self.path.with_suffix(self.path.suffix+".legacy")
+        try:
+            with sqlite3.connect(str(self.path)) as source,sqlite3.connect(str(target)) as destination:
+                destination.execute("PRAGMA key = \"x'"+self.key.hex()+"'\"")
+                destination.execute("PRAGMA cipher_compatibility=4")
+                source.backup(destination)
+                if destination.execute("PRAGMA integrity_check").fetchone()[0]!="ok":
+                    raise RuntimeError("تعذر تشفير قاعدة البيانات القديمة.")
+            os.replace(self.path,legacy)
+            try:os.replace(target,self.path)
+            except Exception:
+                os.replace(legacy,self.path)
+                raise
+            legacy.unlink(missing_ok=True)
+        finally:target.unlink(missing_ok=True)
+    def _migrate(self,conn):
+        additions={"sales":{"customer_id":"INTEGER REFERENCES customers(id)"},"sale_items":{"unit_cost":"INTEGER NOT NULL DEFAULT 0"},"stock_return_items":{"unit_cost":"INTEGER NOT NULL DEFAULT 0"},"users":{"failed_attempts":"INTEGER NOT NULL DEFAULT 0","locked_until":"TEXT"}}
+        for table,columns in additions.items():
+            present={row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+            for name,declaration in columns.items():
+                if name not in present:conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {declaration}")
     def connect(self):
-        conn=sqlite3.connect(self.path,timeout=20);conn.row_factory=sqlite3.Row
-        conn.execute("PRAGMA foreign_keys=ON");conn.execute("PRAGMA busy_timeout=20000")
-        conn.execute("PRAGMA journal_mode=WAL");conn.execute("PRAGMA synchronous=FULL")
+        conn=sqlite3.connect(str(self.path),timeout=20)
+        conn.execute("PRAGMA key = \"x'"+self.key.hex()+"'\"")
+        conn.execute("PRAGMA cipher_compatibility=4")
+        conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
+        conn.row_factory=sqlite3.Row
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA busy_timeout=20000")
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=FULL")
         return conn
     def is_configured(self):
         with self.connect() as conn:return conn.execute("SELECT 1 FROM users LIMIT 1").fetchone() is not None
