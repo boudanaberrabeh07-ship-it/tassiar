@@ -2,7 +2,7 @@ from pathlib import Path
 import os
 import tempfile
 import sqlcipher3.dbapi2 as sqlite3
-from .key_store import load_or_create_key
+from .key_store import load_or_create_key, store_key
 DB_PATH=Path(os.environ.get("LOCALAPPDATA",str(Path.home())))/"TASSIAR"/"tassiar.db"
 SCHEMA = """"
 CREATE TABLE IF NOT EXISTS tenants(id INTEGER PRIMARY KEY,name TEXT NOT NULL,code TEXT NOT NULL UNIQUE,currency TEXT NOT NULL DEFAULT 'DZD',active INTEGER NOT NULL DEFAULT 1,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
@@ -34,12 +34,13 @@ class Database:
         self.path=Path(path) if path else DB_PATH
         self.path.parent.mkdir(parents=True,exist_ok=True)
         self.key_path=self.path.with_suffix(self.path.suffix+".key")
-        self.key=key or load_or_create_key(self.key_path,self.path.exists())
-        if key is not None and not self.key_path.exists():
-            # Used by controlled restore/tests; persist the key using the platform protector.
-            load_or_create_key(self.key_path,False)
-            if os.name!="nt":self.key_path.write_bytes(self.key)
-        if self.path.exists() and self.path.read_bytes()[:16]==b"SQLite format 3\\x00":
+        with self.path.open("rb") as stream:magic=stream.read(16) if self.path.exists() else b""
+        legacy=magic==b"SQLite format 3\\x00"
+        if key is not None:
+            self.key=key
+            if not self.key_path.exists():store_key(self.key_path,self.key)
+        else:self.key=load_or_create_key(self.key_path,self.path.exists() and not legacy)
+        if legacy:
             self._encrypt_legacy_database()
         with self.connect() as conn:
             conn.executescript(SCHEMA)
