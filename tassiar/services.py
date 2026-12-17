@@ -387,3 +387,18 @@ class Services:
             else:
                 rows=c.execute("SELECT m.id,p.name,m.movement_type,m.quantity_delta,m.reason,m.reference,m.created_at FROM stock_movements m JOIN products p ON p.id=m.product_id WHERE m.tenant_id=? ORDER BY m.id DESC LIMIT 500",(user["tenant_id"],)).fetchall()
         return [dict(r) for r in rows]
+
+
+    def change_password(self,user,current_password,new_password):
+        with self.db.connect() as c:
+            row=c.execute("SELECT password_hash FROM users WHERE id=? AND tenant_id=? AND active=1",(user["id"],user["tenant_id"])).fetchone()
+            if not row or not verify_password(current_password,row["password_hash"]):raise BusinessError("كلمة المرور الحالية غير صحيحة.")
+            new_hash=hash_password(new_password)
+            c.execute("UPDATE users SET password_hash=?,failed_attempts=0,locked_until=NULL WHERE id=? AND tenant_id=?",(new_hash,user["id"],user["tenant_id"]))
+            self.audit(user["tenant_id"],user["id"],"تغيير كلمة المرور","user",user["id"],None,c)
+
+    def audit_history(self,user,limit=300):
+        self.require(user,"manager","accountant")
+        with self.db.connect() as c:
+            rows=c.execute("SELECT a.id,a.created_at,u.username,a.action,a.entity,a.entity_id,a.details FROM audit_logs a LEFT JOIN users u ON u.id=a.user_id WHERE a.tenant_id=? ORDER BY a.id DESC LIMIT ?",(user["tenant_id"],min(int(limit),1000))).fetchall()
+        return [dict(r) for r in rows]
