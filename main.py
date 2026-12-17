@@ -1,1 +1,4 @@
-from tassiar.ui import TASSIARApp\n\nif __name__ == '__main__':\n    TASSIARApp().mainloop()\n
+from tassiar.ui import TASSIARApp
+
+if __name__ == "__main__":
+    TASSIARApp().mainloop()
