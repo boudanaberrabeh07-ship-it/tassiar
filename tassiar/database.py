@@ -34,7 +34,9 @@ class Database:
         self.path=Path(path) if path else DB_PATH
         self.path.parent.mkdir(parents=True,exist_ok=True)
         self.key_path=self.path.with_suffix(self.path.suffix+".key")
-        with self.path.open("rb") as stream:magic=stream.read(16) if self.path.exists() else b""
+        magic=b""
+        if self.path.exists():
+            with self.path.open("rb") as stream:magic=stream.read(16)
         legacy=magic==b"SQLite format 3\\x00"
         if key is not None:
             self.key=key
