@@ -4,7 +4,7 @@ import tempfile
 import sqlcipher3.dbapi2 as sqlite3
 from .key_store import load_or_create_key, store_key
 DB_PATH=Path(os.environ.get("LOCALAPPDATA",str(Path.home())))/"TASSIAR"/"tassiar.db"
-SCHEMA = """"
+SCHEMA = """
 CREATE TABLE IF NOT EXISTS tenants(id INTEGER PRIMARY KEY,name TEXT NOT NULL,code TEXT NOT NULL UNIQUE,currency TEXT NOT NULL DEFAULT 'DZD',active INTEGER NOT NULL DEFAULT 1,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,tenant_id INTEGER NOT NULL REFERENCES tenants(id),username TEXT NOT NULL,full_name TEXT NOT NULL,password_hash TEXT NOT NULL,role TEXT NOT NULL DEFAULT 'manager' CHECK(role IN ('manager','seller','stock','accountant')),active INTEGER NOT NULL DEFAULT 1,failed_attempts INTEGER NOT NULL DEFAULT 0,locked_until TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP,UNIQUE(tenant_id,username));
 CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY,tenant_id INTEGER NOT NULL REFERENCES tenants(id),sku TEXT NOT NULL,barcode TEXT,name TEXT NOT NULL,category TEXT NOT NULL DEFAULT '',unit TEXT NOT NULL DEFAULT 'قطعة',purchase_price INTEGER NOT NULL DEFAULT 0 CHECK(purchase_price>=0),sale_price INTEGER NOT NULL DEFAULT 0 CHECK(sale_price>=0),wholesale_price INTEGER NOT NULL DEFAULT 0 CHECK(wholesale_price>=0),quantity INTEGER NOT NULL DEFAULT 0 CHECK(quantity>=0),min_quantity INTEGER NOT NULL DEFAULT 0 CHECK(min_quantity>=0),active INTEGER NOT NULL DEFAULT 1,created_at TEXT DEFAULT CURRENT_TIMESTAMP,updated_at TEXT DEFAULT CURRENT_TIMESTAMP,UNIQUE(tenant_id,sku),UNIQUE(tenant_id,barcode));
@@ -37,7 +37,7 @@ class Database:
         magic=b""
         if self.path.exists():
             with self.path.open("rb") as stream:magic=stream.read(16)
-        legacy=magic==b"SQLite format 3\\x00"
+        legacy=magic==b"SQLite format 3\x00"
         if key is not None:
             self.key=key
             if not self.key_path.exists():store_key(self.key_path,self.key)
