@@ -95,11 +95,31 @@ class TASSIARApp(tk.Tk):
                ("الصندوق",self.cash,("manager","seller")),
                ("التقارير والأرباح",self.reports,("manager","accountant")),
                ("المستخدمون",self.users,("manager",)),
-               ("سجل التدقيق",self.audit_view,("manager","accountant")),\n               ("تغيير كلمة المرور",self.password_change,("manager","seller","stock","accountant")),\n               ("النسخ الاحتياطي",self.backups,("manager",))]
+               ("سجل التدقيق",self.audit_view,("manager","accountant")),
+               ("تغيير كلمة المرور",self.password_change,("manager","seller","stock","accountant")),
+               ("النسخ الاحتياطي",self.backups,("manager",))]
         for label,fn,roles in items:
             if self.user["role"] in roles:
                 tk.Button(nav,text=label,command=fn,bg=PANEL,fg=TEXT,activebackground=PANEL2,activeforeground="white",relief="flat",anchor="e",font=("Segoe UI",10,"bold"),padx=17,pady=13).pack(fill="x")
         self.dashboard()
+        self._touch_session()
+
+    def _touch_session(self,event=None):
+        if self.user:
+            if self.session_timer:
+                try:self.after_cancel(self.session_timer)
+                except tk.TclError:pass
+            self.session_timer=self.after(15*60*1000,self._expire_session)
+
+    def _expire_session(self):
+        self.session_timer=None;self.user=None;self.show_login()
+        messagebox.showwarning("انتهاء الجلسة","تم قفل الجلسة بعد 15 دقيقة من عدم النشاط.")
+
+    def logout(self):
+        if self.session_timer:
+            try:self.after_cancel(self.session_timer)
+            except tk.TclError:pass
+        self.session_timer=None;self.user=None;self.cart=[];self.show_login()
 
     def clear_area(self):
         for w in self.area.winfo_children():w.destroy()
