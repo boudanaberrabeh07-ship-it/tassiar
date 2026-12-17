@@ -366,11 +366,12 @@ class Services:
         with self.db.connect() as c:
             sales=c.execute("SELECT COUNT(*) invoices,COALESCE(SUM(total),0) revenue,COALESCE(SUM(paid),0) collected FROM sales WHERE tenant_id=? AND status='completed' AND date(created_at) BETWEEN ? AND ?",(tid,start_date,end_date)).fetchone()
             costs=c.execute("SELECT COALESCE(SUM(si.quantity*si.unit_cost),0) cost FROM sale_items si JOIN sales s ON s.id=si.sale_id WHERE s.tenant_id=? AND s.status='completed' AND date(s.created_at) BETWEEN ? AND ?",(tid,start_date,end_date)).fetchone()
-            returns=c.execute("SELECT COALESCE(SUM(r.total),0) revenue,COALESCE(SUM(ri.quantity*ri.unit_cost),0) cost FROM stock_returns r LEFT JOIN stock_return_items ri ON ri.return_id=r.id WHERE r.tenant_id=? AND date(r.created_at) BETWEEN ? AND ?",(tid,start_date,end_date)).fetchone()
+            returns=c.execute("SELECT COALESCE(SUM(total),0) revenue FROM stock_returns WHERE tenant_id=? AND date(created_at) BETWEEN ? AND ?",(tid,start_date,end_date)).fetchone()
+            returned_cost=c.execute("SELECT COALESCE(SUM(ri.quantity*ri.unit_cost),0) cost FROM stock_return_items ri JOIN stock_returns r ON r.id=ri.return_id WHERE r.tenant_id=? AND date(r.created_at) BETWEEN ? AND ?",(tid,start_date,end_date)).fetchone()
             expenses=c.execute("SELECT COALESCE(SUM(amount),0) amount FROM expenses WHERE tenant_id=? AND date(expense_date) BETWEEN ? AND ?",(tid,start_date,end_date)).fetchone()
             purchases=c.execute("SELECT COALESCE(SUM(total),0) amount FROM purchases WHERE tenant_id=? AND date(created_at) BETWEEN ? AND ?",(tid,start_date,end_date)).fetchone()
         revenue=sales["revenue"]-returns["revenue"]
-        cost=costs["cost"]-returns["cost"]
+        cost=costs["cost"]-returned_cost["cost"]
         gross=revenue-cost
         return {"invoices":sales["invoices"],"revenue":revenue,"gross_sales":sales["revenue"],"returns":returns["revenue"],"collected":sales["collected"],"cost_of_goods":cost,"gross_profit":gross,"expenses":expenses["amount"],"estimated_net_profit":gross-expenses["amount"],"purchases":purchases["amount"]}
 
