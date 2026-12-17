@@ -57,6 +57,8 @@ class Database:
                 source.execute("SELECT sqlcipher_export('encrypted')")
                 source.execute("DETACH DATABASE encrypted")
             with sqlite3.connect(str(target)) as destination:
+                destination.execute("PRAGMA key = \"x'"+self.key.hex()+"'\"")
+                destination.execute("PRAGMA cipher_compatibility=4")
                 if destination.execute("PRAGMA integrity_check").fetchone()[0]!="ok":
                     raise RuntimeError("تعذر تشفير قاعدة البيانات القديمة.")
             os.replace(self.path,legacy)
