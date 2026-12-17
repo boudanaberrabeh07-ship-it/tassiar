@@ -344,3 +344,36 @@ class Services:
             purchases=c.execute("SELECT COALESCE(SUM(total),0) amount FROM purchases WHERE tenant_id=? AND date(created_at) BETWEEN ? AND ?",(tid,start_date,end_date)).fetchone()
         gross=sales["revenue"]-costs["cost"]
         return {"invoices":sales["invoices"],"revenue":sales["revenue"],"collected":sales["collected"],"cost_of_goods":costs["cost"],"gross_profit":gross,"expenses":expenses["amount"],"estimated_net_profit":gross-expenses["amount"],"purchases":purchases["amount"]}
+
+
+    def list_sales(self,user,search=""):
+        self.require(user,"manager","seller","accountant")
+        term="%"+search.strip()+"%"
+        with self.db.connect() as c:
+            rows=c.execute("SELECT s.id,s.invoice_no,s.created_at,s.total,s.paid,s.total-s.paid due,s.payment_method,s.status,COALESCE(cu.name,'زبون نقدي') customer FROM sales s LEFT JOIN customers cu ON cu.id=s.customer_id WHERE s.tenant_id=? AND (s.invoice_no LIKE ? OR cu.name LIKE ?) ORDER BY s.id DESC LIMIT 500",(user["tenant_id"],term,term)).fetchall()
+        return [dict(r) for r in rows]
+
+    def sale_items(self,user,sale_id):
+        with self.db.connect() as c:
+            sale=c.execute("SELECT id FROM sales WHERE id=? AND tenant_id=?",(sale_id,user["tenant_id"])).fetchone()
+            if not sale:raise BusinessError("الفاتورة غير موجودة.")
+            return [dict(r) for r in c.execute("SELECT product_id,product_name,quantity,unit_price,unit_cost,line_total FROM sale_items WHERE sale_id=?",(sale_id,))]
+
+    def list_purchases(self,user):
+        self.require(user,"manager","stock","accountant")
+        with self.db.connect() as c:
+            return [dict(r) for r in c.execute("SELECT p.id,p.purchase_no,p.created_at,p.total,p.paid,p.total-p.paid due,COALESCE(s.name,'') supplier FROM purchases p LEFT JOIN suppliers s ON s.id=p.supplier_id WHERE p.tenant_id=? ORDER BY p.id DESC LIMIT 500",(user["tenant_id"],))]
+
+    def list_expenses(self,user):
+        self.require(user,"manager","accountant")
+        with self.db.connect() as c:
+            return [dict(r) for r in c.execute("SELECT id,category,description,amount,payment_method,expense_date FROM expenses WHERE tenant_id=? ORDER BY id DESC LIMIT 500",(user["tenant_id"],))]
+
+    def list_stock_movements(self,user,product_id=None):
+        self.require(user,"manager","stock","accountant")
+        with self.db.connect() as c:
+            if product_id:
+                rows=c.execute("SELECT m.id,p.name,m.movement_type,m.quantity_delta,m.reason,m.reference,m.created_at FROM stock_movements m JOIN products p ON p.id=m.product_id WHERE m.tenant_id=? AND m.product_id=? ORDER BY m.id DESC LIMIT 500",(user["tenant_id"],product_id)).fetchall()
+            else:
+                rows=c.execute("SELECT m.id,p.name,m.movement_type,m.quantity_delta,m.reason,m.reference,m.created_at FROM stock_movements m JOIN products p ON p.id=m.product_id WHERE m.tenant_id=? ORDER BY m.id DESC LIMIT 500",(user["tenant_id"],)).fetchall()
+        return [dict(r) for r in rows]
