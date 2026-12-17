@@ -93,6 +93,17 @@ class CoreTests(unittest.TestCase):
         logged=self.s.login("TEST01","admin","NewStrongPass456!")
         self.assertEqual(logged["id"],self.user["id"])
         self.assertTrue(any(x["action"]=="تغيير كلمة المرور" for x in self.s.audit_history(self.user)))
+    def test_return_refund_respects_invoice_discount(self):
+        pid=self.product(qty=5)
+        sale=self.s.complete_sale(self.user,[{"product_id":pid,"quantity":2}],80,discount=20)
+        returned=self.s.return_sale(self.user,sale["id"],[{"product_id":pid,"quantity":1}],"إرجاع")
+        self.assertEqual(returned["total"],40)
+        report=self.s.report_summary(self.user,"2000-01-01","2999-12-31")
+        self.assertEqual((report["revenue"],report["gross_profit"]),(40,20))
+    def test_duplicate_product_lines_are_rejected(self):
+        pid=self.product()
+        with self.assertRaises(BusinessError):
+            self.s.complete_sale(self.user,[{"product_id":pid,"quantity":1},{"product_id":pid,"quantity":1}],100)
     def test_encrypted_backup_restore(self):
         self.product()
         backup=self.root/"backup.tassiar"
