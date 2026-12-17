@@ -354,7 +354,7 @@ class TASSIARApp(tk.Tk):
         if not path:return
         password=simpledialog.askstring("تشفير النسخة","أدخل كلمة مرور قوية من 12 حرفاً على الأقل:",show="•",parent=self)
         if not password:return
-        try:create_encrypted_backup(self.db.path,path,password);messagebox.showinfo("تم","تم إنشاء النسخة الاحتياطية المشفرة.")
+        try:create_encrypted_backup(self.db.path,path,password,self.db.key);messagebox.showinfo("تم","تم إنشاء النسخة الاحتياطية المشفرة.")
         except Exception as e:messagebox.showerror("فشل النسخ",str(e))
     def backup_restore(self):
         path=filedialog.askopenfilename(filetypes=[("TASSIAR encrypted backup","*.tassiar")])
@@ -363,7 +363,7 @@ class TASSIARApp(tk.Tk):
         password=simpledialog.askstring("فك التشفير","أدخل كلمة مرور النسخة:",show="•",parent=self)
         if not password:return
         try:
-            restore_encrypted_backup(path,self.db.path,password)
+            restore_encrypted_backup(path,self.db.path,password,self.db.key)
             messagebox.showinfo("تم","تمت الاستعادة. أعد تشغيل البرنامج.");self.destroy()
         except Exception as e:messagebox.showerror("فشل الاستعادة",str(e))
 
