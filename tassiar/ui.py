@@ -237,7 +237,16 @@ class TASSIARApp(tk.Tk):
             if not tree.selection():return
             sid=int(tree.selection()[0]);items=self.s.sale_items(self.user,sid)
             messagebox.showinfo("تفاصيل الفاتورة","\n".join(f'{x["product_name"]} × {x["quantity"]} = {x["line_total"]} دج' for x in items))
-        self.button(bar,"بحث",load).pack(side="right");self.button(bar,"تفاصيل الفاتورة",detail,True).pack(side="left");q.bind("<Return>",lambda _:load());load()
+        def return_item():
+            if not tree.selection():messagebox.showwarning("تنبيه","حدد فاتورة أولاً.");return
+            sid=int(tree.selection()[0]);items=self.s.sale_items(self.user,sid)
+            if not items:messagebox.showwarning("تنبيه","لا توجد أصناف في الفاتورة.");return
+            choices="\\n".join(f'كود المنتج {x["product_id"]}: {x["product_name"]} — الكمية {x["quantity"]}' for x in items)
+            messagebox.showinfo("أصناف الفاتورة",choices)
+            first=items[0]
+            self.dialog("إرجاع صنف",[("product_id","رقم المنتج",str(first["product_id"]),"text"),("quantity","الكمية المرتجعة","1","text"),("reason","سبب الإرجاع","","text")],
+                lambda d:(self.s.return_sale(self.user,sid,[{"product_id":int(d["product_id"]),"quantity":int(d["quantity"])}],d["reason"]),load()))
+        self.button(bar,"بحث",load).pack(side="right");self.button(bar,"تفاصيل الفاتورة",detail,True).pack(side="left");self.button(bar,"إرجاع صنف",return_item).pack(side="left",padx=3);q.bind("<Return>",lambda _:load());load()
 
     def parties(self,kind):
         customer=kind=="customer";title="الزبائن" if customer else "الموردون"
@@ -310,7 +319,7 @@ class TASSIARApp(tk.Tk):
             try:
                 d=self.s.report_summary(self.user,start.get(),end.get())
                 for w in result.winfo_children():w.destroy()
-                labels=[("عدد الفواتير",d["invoices"]),("المبيعات",d["revenue"]),("تكلفة البضاعة المباعة",d["cost_of_goods"]),("مجمل الربح",d["gross_profit"]),("المصاريف المسجلة",d["expenses"]),("صافي الربح التقديري",d["estimated_net_profit"]),("المبالغ المحصلة",d["collected"]),("المشتريات",d["purchases"])]
+                labels=[("عدد الفواتير",d["invoices"]),("إجمالي المبيعات",d["gross_sales"]),("المرتجعات",d["returns"]),("صافي المبيعات",d["revenue"]),("تكلفة البضاعة المباعة",d["cost_of_goods"]),("مجمل الربح",d["gross_profit"]),("المصاريف المسجلة",d["expenses"]),("صافي الربح التقديري",d["estimated_net_profit"]),("المبالغ المحصلة",d["collected"]),("المشتريات",d["purchases"])]
                 for i,(k,v) in enumerate(labels):
                     tk.Label(result,text=k,bg=PANEL,fg=MUTED).grid(row=i//2,column=1-i%2,sticky="e",padx=18,pady=9)
                     tk.Label(result,text=f"{v:,}"+(" دج" if isinstance(v,int) else ""),bg=PANEL,fg=ACCENT,font=("Segoe UI",13,"bold")).grid(row=i//2,column=1-i%2,sticky="w",padx=18,pady=9)
