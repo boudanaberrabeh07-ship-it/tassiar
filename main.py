@@ -1,0 +1,1 @@
+from tassiar.ui import TASSIARApp\n\nif __name__ == '__main__':\n    TASSIARApp().mainloop()\n
