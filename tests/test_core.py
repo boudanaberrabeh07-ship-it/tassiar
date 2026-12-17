@@ -84,10 +84,13 @@ class CoreTests(unittest.TestCase):
         with sqlite3.connect(legacy) as conn:
             conn.execute("CREATE TABLE legacy_marker(value TEXT)")
             conn.execute("INSERT INTO legacy_marker VALUES('preserved')")
+            conn.execute("CREATE TABLE products(id INTEGER PRIMARY KEY,tenant_id INTEGER,sku TEXT,barcode TEXT,name TEXT,purchase_price INTEGER,sale_price INTEGER,wholesale_price INTEGER,quantity INTEGER,min_quantity INTEGER,created_at TEXT,updated_at TEXT)")
         db=Database(legacy)
         self.assertNotEqual(legacy.read_bytes()[:16],b"SQLite format 3\x00")
         with db.connect() as conn:
             self.assertEqual(conn.execute("SELECT value FROM legacy_marker").fetchone()["value"],"preserved")
+            columns={row["name"] for row in conn.execute("PRAGMA table_info(products)")}
+            self.assertTrue({"category","unit","active"}.issubset(columns))
     def test_password_rotation_and_audit_history(self):
         self.s.change_password(self.user,"StrongPass123!","NewStrongPass456!")
         logged=self.s.login("TEST01","admin","NewStrongPass456!")
