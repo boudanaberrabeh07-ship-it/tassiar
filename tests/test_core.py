@@ -80,10 +80,10 @@ class CoreTests(unittest.TestCase):
     def test_encrypted_backup_restore(self):
         self.product()
         backup=self.root/"backup.tassiar"
-        create_encrypted_backup(self.root/"test.db",backup,"BackupPass123!")
+        create_encrypted_backup(self.root/"test.db",backup,"BackupPass123!",self.s.db.key)
         restored=self.root/"restored.db"
-        restore_encrypted_backup(backup,restored,"BackupPass123!")
-        self.assertTrue(Database(restored).is_configured())
-        with self.assertRaises(ValueError):restore_encrypted_backup(backup,self.root/"bad.db","IncorrectPass123!")
+        restore_encrypted_backup(backup,restored,"BackupPass123!",self.s.db.key)
+        self.assertTrue(Database(restored,key=self.s.db.key).is_configured())
+        with self.assertRaises(ValueError):restore_encrypted_backup(backup,self.root/"bad.db","IncorrectPass123!",self.s.db.key)
 
 if __name__=="__main__":unittest.main()
