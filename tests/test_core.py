@@ -54,6 +54,21 @@ class CoreTests(unittest.TestCase):
     def test_tenant_scope(self):
         self.s.setup_tenant("ثانية","TEST02","admin","مدير ثان","AnotherPass123!")
         self.assertEqual(self.s.list_products(self.user),[])
+    def test_login_lockout_persists_after_five_failures(self):
+        for _ in range(5):
+            with self.assertRaises(BusinessError):self.s.login("TEST01","admin","IncorrectPass123!")
+        with self.assertRaisesRegex(BusinessError,"إيقاف الدخول مؤقتاً"):
+            self.s.login("TEST01","admin","StrongPass123!")
+    def test_stock_adjustment_is_audited(self):
+        pid=self.product(qty=5)
+        self.s.adjust_stock(self.user,pid,-2,"جرد فعلي")
+        self.assertEqual(self.s.list_products(self.user)[0]["quantity"],3)
+        with self.assertRaises(BusinessError):self.s.adjust_stock(self.user,pid,-5,"خطأ")
+    def test_role_permissions(self):
+        self.s.create_user(self.user,"seller1","بائع","SellerPass123!","seller")
+        seller=self.s.login("TEST01","seller1","SellerPass123!")
+        with self.assertRaises(BusinessError):
+            self.s.add_product(seller,{"name":"غير مسموح","sku":"NO1"})
     def test_encrypted_backup_restore(self):
         self.product()
         backup=self.root/"backup.tassiar"
