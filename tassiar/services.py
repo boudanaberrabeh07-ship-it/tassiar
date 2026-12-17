@@ -204,7 +204,7 @@ class Services:
                 c.execute("INSERT INTO stock_movements(tenant_id,product_id,user_id,movement_type,quantity_delta,reason,reference) VALUES(?,?,?,?,?,?,?)",(tid,p["id"],uid,"بيع",-qty,"فاتورة بيع",invoice))
             if applied:
                 c.execute("INSERT INTO sale_payments(tenant_id,sale_id,amount,method,user_id) VALUES(?,?,?,?,?)",(tid,sid,applied,payment_method,uid))
-                self._cash_tx(c,user,"in","مبيعات",applied,invoice)
+                if payment_method=="نقدي":self._cash_tx(c,user,"in","مبيعات",applied,invoice)
             due=total-applied
             if due and customer_id:c.execute("INSERT INTO customer_ledger(tenant_id,customer_id,user_id,direction,amount,description,reference) VALUES(?,?,?,?,?,?,?)",(tid,customer_id,uid,"debit",due,"بيع آجل",invoice))
             self.audit(tid,uid,"إتمام بيع","sale",sid,invoice,c)
@@ -230,6 +230,7 @@ class Services:
                 line=qty*cost;subtotal+=line;normalized.append((p,qty,cost,line))
             total=subtotal-discount
             if discount>subtotal or paid>total:raise BusinessError("تحقق من التخفيض والمبلغ المدفوع.")
+            if paid<total and not supplier_id:raise BusinessError("الشراء الآجل يتطلب تحديد المورد.")
             no="PO-"+_now().strftime("%Y%m%d%H%M%S%f")
             cur=c.execute("INSERT INTO purchases(tenant_id,purchase_no,supplier_id,user_id,subtotal,discount,total,paid) VALUES(?,?,?,?,?,?,?,?)",(tid,no,supplier_id,uid,subtotal,discount,total,paid));purchase_id=cur.lastrowid
             for p,qty,cost,line in normalized:
@@ -320,7 +321,7 @@ class Services:
                 c.execute("INSERT INTO stock_movements(tenant_id,product_id,user_id,movement_type,quantity_delta,reason,reference) VALUES(?,?,?,?,?,?,?)",(tid,pid,user["id"],"إرجاع بيع",qty,reason.strip(),str(sale_id)))
             if sale["customer_id"]:
                 c.execute("INSERT INTO customer_ledger(tenant_id,customer_id,user_id,direction,amount,description,reference) VALUES(?,?,?,?,?,?,?)",(tid,sale["customer_id"],user["id"],"credit",total,"إرجاع مبيعات",str(sale_id)))
-            self._cash_tx(c,user,"out","استرجاع مبيعات",total,str(sale_id))
+            if sale["payment_method"]=="نقدي":self._cash_tx(c,user,"out","استرجاع مبيعات",total,str(sale_id))
             self.audit(tid,user["id"],"إرجاع بيع","sale_return",rid,reason,c)
             return {"id":rid,"total":total}
 
