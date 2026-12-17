@@ -213,6 +213,7 @@ class Services:
     def _cash_tx(self,c,user,direction,category,amount,reference=None):
         if amount<=0:return
         session=c.execute("SELECT id FROM cash_sessions WHERE tenant_id=? AND user_id=? AND status='open'",(user["tenant_id"],user["id"])).fetchone()
+        if not session:raise BusinessError("يجب فتح الصندوق قبل تسجيل حركة نقدية.")
         c.execute("INSERT INTO cash_transactions(tenant_id,session_id,user_id,direction,category,amount,reference) VALUES(?,?,?,?,?,?,?)",(user["tenant_id"],session["id"] if session else None,user["id"],direction,category,amount,reference))
 
     def create_purchase(self,user,items,supplier_id=None,paid=0,discount=0):
