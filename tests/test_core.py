@@ -12,7 +12,7 @@ class CoreTests(unittest.TestCase):
         self.assertNotEqual((self.root/"test.db").read_bytes()[:16],b"SQLite format 3\x00")
         self.s.setup_tenant("محل اختبار","TEST01","admin","مدير","StrongPass123!")
         self.user=self.s.login("TEST01","admin","StrongPass123!")
-        self.s.open_cash(self.user,0)
+        self.s.open_cash(self.user,100)
     def tearDown(self):self.tmp.cleanup()
     def product(self,sku="P1",qty=10):
         return self.s.add_product(self.user,{"name":"منتج "+sku,"sku":sku,"barcode":sku+"-BAR","purchase_price":20,"sale_price":50,"quantity":qty})
