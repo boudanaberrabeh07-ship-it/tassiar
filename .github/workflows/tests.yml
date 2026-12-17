@@ -1,7 +1,7 @@
-name: TASSIAR core tests
+name: TASSIAR quality checks
 on:
   push:
-    branches: [main]
+    branches: [main, "development/**"]
   pull_request:
     branches: [main]
 jobs:
@@ -12,5 +12,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Run service tests
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run test suite
         run: python -m unittest discover -s tests -v
