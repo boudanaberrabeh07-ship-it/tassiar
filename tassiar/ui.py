@@ -320,15 +320,17 @@ class TASSIARApp(tk.Tk):
             for k,label in [("name","المنتج"),("qty","الكمية"),("cost","تكلفة الوحدة"),("total","الإجمالي")]:cart.heading(k,text=label);cart.column(k,anchor="e",width=150)
             cart.pack(fill="both",expand=True,pady=10)
             def add_line():
-                p=product_map[product_var.get()];q=int(qty.get());c=int(cost.get())
-                if q<=0 or c<0:raise ValueError("أدخل كمية موجبة وتكلفة صحيحة.")
-                existing=next((x for x in items if x["product_id"]==p["id"]),None)
-                if existing:
-                    if existing["unit_cost"]!=c:raise ValueError("المنتج مضاف بسعر تكلفة مختلف. احذف السطر أولاً.")
-                    existing["quantity"]+=q
-                else:items.append({"product_id":p["id"],"quantity":q,"unit_cost":c,"name":p["name"]})
-                cart.delete(*cart.get_children())
-                for i,x in enumerate(items):cart.insert("","end",iid=str(i),values=(x["name"],x["quantity"],x["unit_cost"],x["quantity"]*x["unit_cost"]))
+                try:
+                    p=product_map[product_var.get()];q=int(qty.get());c=int(cost.get())
+                    if q<=0 or c<0:raise ValueError("أدخل كمية موجبة وتكلفة صحيحة.")
+                    existing=next((x for x in items if x["product_id"]==p["id"]),None)
+                    if existing:
+                        if existing["unit_cost"]!=c:raise ValueError("المنتج مضاف بسعر تكلفة مختلف. احذف السطر أولاً.")
+                        existing["quantity"]+=q
+                    else:items.append({"product_id":p["id"],"quantity":q,"unit_cost":c,"name":p["name"]})
+                    cart.delete(*cart.get_children())
+                    for i,x in enumerate(items):cart.insert("","end",iid=str(i),values=(x["name"],x["quantity"],x["unit_cost"],x["quantity"]*x["unit_cost"]))
+                except (ValueError,KeyError) as e:messagebox.showerror("بيانات غير صحيحة",str(e),parent=w)
             self.button(body,"إضافة الصنف إلى الفاتورة",add_line,True).pack(anchor="e")
             def remove_line():
                 if cart.selection():
@@ -341,10 +343,12 @@ class TASSIARApp(tk.Tk):
             ttk.Combobox(body,textvariable=supplier,values=supplier_values,state="readonly").pack(fill="x",ipady=5)
             paid=self.field(body,"المبلغ المدفوع نقداً","0");discount=self.field(body,"التخفيض","0")
             def save():
-                if not items:raise BusinessError("أضف صنفاً واحداً على الأقل.")
-                sid=int(supplier.get().split("|",1)[0].strip()) if "|" in supplier.get() else None
-                self.s.create_purchase(self.user,[{k:x[k] for k in ("product_id","quantity","unit_cost")} for x in items],sid,int(paid.get()),int(discount.get()))
-                w.destroy();load()
+                try:
+                    if not items:raise BusinessError("أضف صنفاً واحداً على الأقل.")
+                    sid=int(supplier.get().split("|",1)[0].strip()) if "|" in supplier.get() else None
+                    self.s.create_purchase(self.user,[{k:x[k] for k in ("product_id","quantity","unit_cost")} for x in items],sid,int(paid.get()),int(discount.get()))
+                    w.destroy();load()
+                except (BusinessError,ValueError,TypeError) as e:messagebox.showerror("تعذر حفظ الفاتورة",str(e),parent=w)
             self.button(w,"حفظ فاتورة الشراء",save,True).pack(fill="x",padx=20,pady=14)
         self.button(bar,"تسجيل فاتورة شراء متعددة الأصناف",add,True).pack(side="left")
         load()
