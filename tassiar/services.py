@@ -39,22 +39,26 @@ class Services:
         except sqlite3.IntegrityError as e:raise BusinessError("رمز المؤسسة أو اسم المستخدم مستخدم مسبقاً.") from e
 
     def login(self,code,username,password):
-        code=(code or "").strip().upper();username=(username or "").strip()
+        code=(code or "").strip().upper();username=(username or "").strip();failure=None;user=None
         with self.db.connect() as c:
             row=c.execute("SELECT u.*,t.name tenant_name,t.currency,t.active tenant_active FROM users u JOIN tenants t ON t.id=u.tenant_id WHERE t.code=? AND u.username=?",(code,username)).fetchone()
-            if not row or not row["active"] or not row["tenant_active"]:raise BusinessError("بيانات الدخول غير صحيحة أو الحساب معطل.")
-            now=_now()
-            if row["locked_until"]:
-                try:
-                    if datetime.fromisoformat(row["locked_until"])>now:raise BusinessError("تم إيقاف الدخول مؤقتاً بعد محاولات فاشلة. حاول لاحقاً.")
-                except ValueError:pass
-            if not verify_password(password,row["password_hash"]):
-                attempts=row["failed_attempts"]+1
-                locked=(now+timedelta(minutes=15)).isoformat() if attempts>=5 else None
-                c.execute("UPDATE users SET failed_attempts=?,locked_until=? WHERE id=?",(attempts,locked,row["id"]))
-                raise BusinessError("بيانات الدخول غير صحيحة.")
-            c.execute("UPDATE users SET failed_attempts=0,locked_until=NULL WHERE id=?",(row["id"],))
-            user={k:row[k] for k in ("id","tenant_id","username","full_name","role","tenant_name","currency")}
+            if not row or not row["active"] or not row["tenant_active"]:
+                failure="بيانات الدخول غير صحيحة أو الحساب معطل."
+            else:
+                now=_now()
+                if row["locked_until"]:
+                    try:
+                        if datetime.fromisoformat(row["locked_until"])>now:failure="تم إيقاف الدخول مؤقتاً بعد محاولات فاشلة. حاول لاحقاً."
+                    except ValueError:pass
+                if failure is None and not verify_password(password,row["password_hash"]):
+                    attempts=row["failed_attempts"]+1
+                    locked=(now+timedelta(minutes=15)).isoformat() if attempts>=5 else None
+                    c.execute("UPDATE users SET failed_attempts=?,locked_until=? WHERE id=?",(attempts,locked,row["id"]))
+                    failure="بيانات الدخول غير صحيحة."
+                elif failure is None:
+                    c.execute("UPDATE users SET failed_attempts=0,locked_until=NULL WHERE id=?",(row["id"],))
+                    user={k:row[k] for k in ("id","tenant_id","username","full_name","role","tenant_name","currency")}
+        if failure:raise BusinessError(failure)
         self.audit(user["tenant_id"],user["id"],"تسجيل الدخول","session",user["id"])
         return user
 
