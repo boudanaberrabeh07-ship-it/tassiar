@@ -298,23 +298,55 @@ class TASSIARApp(tk.Tk):
         self.button(bar,"بحث",load).pack(side="right");self.button(bar,"إضافة",add,True).pack(side="left",padx=3);self.button(bar,"تسجيل تسديد",pay).pack(side="left",padx=3);load()
 
     def purchases(self):
-        self.clear_area();self.heading("المشتريات","تسجيل فاتورة شراء وتحديث المخزون تلقائياً")
+        self.clear_area();self.heading("المشتريات","إنشاء فاتورة متعددة الأصناف وتحديث المخزون والأرصدة")
         bar=tk.Frame(self.area,bg=BG);bar.pack(fill="x")
-        def add():
-            products=self.s.list_products(self.user)
-            if not products:messagebox.showwarning("تنبيه","أضف المنتجات أولاً.");return
-            suppliers=self.s.list_parties(self.user,"supplier")
-            fields=[("product_id","رقم المنتج",str(products[0]["id"]),"text"),("quantity","الكمية","1","text"),("unit_cost","تكلفة الوحدة","0","text"),("supplier_id","رقم المورد (اختياري للدفع النقدي)","","text"),("paid","المبلغ المدفوع","0","text"),("discount","التخفيض","0","text")]
-            def save(d):
-                sid=int(d["supplier_id"]) if d["supplier_id"].strip() else None
-                self.s.create_purchase(self.user,[{"product_id":int(d["product_id"]),"quantity":int(d["quantity"]),"unit_cost":int(d["unit_cost"])}],sid,int(d["paid"]),int(d["discount"]))
-                load()
-            self.dialog("فاتورة شراء",fields,save)
-        self.button(bar,"تسجيل فاتورة شراء",add,True).pack(side="left")
         tree=self.table([("id","ID",45),("purchase_no","رقم الشراء",190),("created_at","التاريخ",150),("supplier","المورد",200),("total","الإجمالي",100),("paid","المدفوع",100),("due","المتبقي",100)],[])
         def load():
             tree.delete(*tree.get_children())
             for r in self.s.list_purchases(self.user):tree.insert("","end",iid=str(r["id"]),values=(r["id"],r["purchase_no"],r["created_at"],r["supplier"],r["total"],r["paid"],r["due"]))
+        def add():
+            products=self.s.list_products(self.user)
+            if not products:messagebox.showwarning("تنبيه","أضف المنتجات أولاً.");return
+            suppliers=self.s.list_parties(self.user,"supplier")
+            w=tk.Toplevel(self);w.title("فاتورة شراء جديدة");w.geometry("850x700");w.configure(bg=PANEL);w.transient(self);w.grab_set()
+            tk.Label(w,text="فاتورة شراء متعددة الأصناف",bg=PANEL,fg=TEXT,font=("Segoe UI",17,"bold")).pack(anchor="e",padx=20,pady=14)
+            body=tk.Frame(w,bg=PANEL,padx=20);body.pack(fill="both",expand=True)
+            product_map={f'{p["id"]} | {p["sku"]} | {p["name"]}':p for p in products}
+            tk.Label(body,text="المنتج",bg=PANEL,fg=MUTED,anchor="e").pack(fill="x")
+            product_var=tk.StringVar(value=next(iter(product_map)))
+            product_box=ttk.Combobox(body,textvariable=product_var,values=list(product_map),state="readonly");product_box.pack(fill="x",ipady=6)
+            qty=self.field(body,"الكمية","1");cost=self.field(body,"تكلفة الوحدة","0")
+            items=[];cart=ttk.Treeview(body,columns=("name","qty","cost","total"),show="headings",height=8)
+            for k,label in [("name","المنتج"),("qty","الكمية"),("cost","تكلفة الوحدة"),("total","الإجمالي")]:cart.heading(k,text=label);cart.column(k,anchor="e",width=150)
+            cart.pack(fill="both",expand=True,pady=10)
+            def add_line():
+                p=product_map[product_var.get()];q=int(qty.get());c=int(cost.get())
+                if q<=0 or c<0:raise ValueError("أدخل كمية موجبة وتكلفة صحيحة.")
+                existing=next((x for x in items if x["product_id"]==p["id"]),None)
+                if existing:
+                    if existing["unit_cost"]!=c:raise ValueError("المنتج مضاف بسعر تكلفة مختلف. احذف السطر أولاً.")
+                    existing["quantity"]+=q
+                else:items.append({"product_id":p["id"],"quantity":q,"unit_cost":c,"name":p["name"]})
+                cart.delete(*cart.get_children())
+                for i,x in enumerate(items):cart.insert("","end",iid=str(i),values=(x["name"],x["quantity"],x["unit_cost"],x["quantity"]*x["unit_cost"]))
+            self.button(body,"إضافة الصنف إلى الفاتورة",add_line,True).pack(anchor="e")
+            def remove_line():
+                if cart.selection():
+                    items.pop(int(cart.selection()[0]));cart.delete(*cart.get_children())
+                    for i,x in enumerate(items):cart.insert("","end",iid=str(i),values=(x["name"],x["quantity"],x["unit_cost"],x["quantity"]*x["unit_cost"]))
+            self.button(body,"حذف الصنف المحدد",remove_line).pack(anchor="e",pady=4)
+            supplier_values=["بدون مورد — شراء نقدي"]+[f'{x["id"]} | {x["name"]}' for x in suppliers]
+            supplier=tk.StringVar(value=supplier_values[0])
+            tk.Label(body,text="المورد",bg=PANEL,fg=MUTED,anchor="e").pack(fill="x",pady=(8,2))
+            ttk.Combobox(body,textvariable=supplier,values=supplier_values,state="readonly").pack(fill="x",ipady=5)
+            paid=self.field(body,"المبلغ المدفوع نقداً","0");discount=self.field(body,"التخفيض","0")
+            def save():
+                if not items:raise BusinessError("أضف صنفاً واحداً على الأقل.")
+                sid=int(supplier.get().split("|",1)[0].strip()) if "|" in supplier.get() else None
+                self.s.create_purchase(self.user,[{k:x[k] for k in ("product_id","quantity","unit_cost")} for x in items],sid,int(paid.get()),int(discount.get()))
+                w.destroy();load()
+            self.button(w,"حفظ فاتورة الشراء",save,True).pack(fill="x",padx=20,pady=14)
+        self.button(bar,"تسجيل فاتورة شراء متعددة الأصناف",add,True).pack(side="left")
         load()
 
     def expenses(self):
