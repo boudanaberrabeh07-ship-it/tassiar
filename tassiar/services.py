@@ -250,7 +250,7 @@ class Services:
         if amount<=0 or not category.strip() or not description.strip():raise BusinessError("أدخل التصنيف والوصف ومبلغاً أكبر من صفر.")
         with self.db.connect() as c:
             cur=c.execute("INSERT INTO expenses(tenant_id,user_id,category,description,amount,payment_method) VALUES(?,?,?,?,?,?)",(user["tenant_id"],user["id"],category.strip(),description.strip(),amount,payment_method))
-            self._cash_tx(c,user,"out","مصروف: "+category,amount,str(cur.lastrowid))
+            if payment_method=="نقدي":self._cash_tx(c,user,"out","مصروف: "+category,amount,str(cur.lastrowid))
             self.audit(user["tenant_id"],user["id"],"تسجيل مصروف","expense",cur.lastrowid,description,c)
             return cur.lastrowid
 
@@ -262,7 +262,7 @@ class Services:
             c.execute("BEGIN IMMEDIATE")
             if not c.execute("SELECT id FROM customers WHERE id=? AND tenant_id=?",(customer_id,user["tenant_id"])).fetchone():raise BusinessError("الزبون غير موجود.")
             c.execute("INSERT INTO customer_ledger(tenant_id,customer_id,user_id,direction,amount,description) VALUES(?,?,?,?,?,?)",(user["tenant_id"],customer_id,user["id"],"credit",amount,description))
-            self._cash_tx(c,user,"in","تسديد زبون",amount,str(customer_id))
+            if method=="نقدي":self._cash_tx(c,user,"in","تسديد زبون",amount,str(customer_id))
             self.audit(user["tenant_id"],user["id"],"قبض من زبون","customer",customer_id,str(amount),c)
 
     def record_supplier_payment(self,user,supplier_id,amount,method="نقدي",description="تسديد مورد"):
@@ -273,7 +273,7 @@ class Services:
             c.execute("BEGIN IMMEDIATE")
             if not c.execute("SELECT id FROM suppliers WHERE id=? AND tenant_id=?",(supplier_id,user["tenant_id"])).fetchone():raise BusinessError("المورد غير موجود.")
             c.execute("INSERT INTO supplier_ledger(tenant_id,supplier_id,user_id,direction,amount,description) VALUES(?,?,?,?,?,?)",(user["tenant_id"],supplier_id,user["id"],"debit",amount,description))
-            self._cash_tx(c,user,"out","تسديد مورد",amount,str(supplier_id))
+            if method=="نقدي":self._cash_tx(c,user,"out","تسديد مورد",amount,str(supplier_id))
             self.audit(user["tenant_id"],user["id"],"دفع لمورد","supplier",supplier_id,str(amount),c)
 
     def open_cash(self,user,opening_amount):
