@@ -210,7 +210,7 @@ class TASSIARApp(tk.Tk):
             due=sum(x["unit_price"]*x["quantity"] for x in self.cart)
             data={"items":[dict(x) for x in self.cart],"total":due}
             self.dialog("إتمام البيع",[("paid","المبلغ المستلم",str(due),"text"),("discount","التخفيض","0","text"),("customer_id","رقم الزبون (مطلوب للبيع الآجل)","","text"),("payment_method","طريقة الدفع","نقدي","text")],
-              lambda d:self.finish_sale(data,d,draw))
+              lambda d:self.finish_sale(d,data,draw))
         self.button(actions,"حذف السطر",remove).pack(side="right",padx=3);self.button(actions,"تعديل الكمية",change_qty).pack(side="right",padx=3);self.button(actions,"إتمام البيع",checkout,True).pack(side="left")
         scan.focus_set()
 
