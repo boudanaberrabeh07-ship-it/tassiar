@@ -168,8 +168,9 @@ class Services:
             result=[]
             ledger=kind+"_ledger";key=kind+"_id"
             for r in rows:
-                sums=c.execute(f"SELECT COALESCE(SUM(CASE WHEN direction='debit' THEN amount ELSE -amount END),0) balance FROM {ledger} WHERE tenant_id=? AND {key}=?",(user["tenant_id"],r["id"])).fetchone()
-                base=r["opening_balance"] if not sums["balance"] else sums["balance"]
+                sign="debit" if kind=="customer" else "credit"
+                sums=c.execute(f"SELECT COALESCE(SUM(CASE WHEN direction=? THEN amount ELSE -amount END),0) balance FROM {ledger} WHERE tenant_id=? AND {key}=?",(sign,user["tenant_id"],r["id"])).fetchone()
+                base=sums["balance"]
                 result.append({**dict(r),"balance":base})
         return result
 
