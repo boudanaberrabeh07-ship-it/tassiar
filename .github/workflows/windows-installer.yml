@@ -1,0 +1,38 @@
+name: TASSIAR Windows installer
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, "development/**"]
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements.txt pyinstaller
+      - name: Build application
+        run: pyinstaller --noconfirm --clean --onefile --windowed --collect-all cryptography --name TASSIAR main.py
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $version = "0.2.0"
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$version" "installer.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Generate SHA-256 checksum
+        shell: pwsh
+        run: |
+          Get-FileHash "dist/TASSIAR-Setup-0.2.0.exe" -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  TASSIAR-Setup-0.2.0.exe" } | Set-Content "dist/SHA256SUMS.txt"
+      - name: Upload distributable
+        uses: actions/upload-artifact@v4
+        with:
+          name: TASSIAR-Windows-Installer
+          path: |
+            dist/TASSIAR-Setup-0.2.0.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
