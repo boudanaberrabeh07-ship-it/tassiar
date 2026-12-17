@@ -88,6 +88,11 @@ class CoreTests(unittest.TestCase):
         self.assertNotEqual(legacy.read_bytes()[:16],b"SQLite format 3\x00")
         with db.connect() as conn:
             self.assertEqual(conn.execute("SELECT value FROM legacy_marker").fetchone()["value"],"preserved")
+    def test_password_rotation_and_audit_history(self):
+        self.s.change_password(self.user,"StrongPass123!","NewStrongPass456!")
+        logged=self.s.login("TEST01","admin","NewStrongPass456!")
+        self.assertEqual(logged["id"],self.user["id"])
+        self.assertTrue(any(x["action"]=="تغيير كلمة المرور" for x in self.s.audit_history(self.user)))
     def test_encrypted_backup_restore(self):
         self.product()
         backup=self.root/"backup.tassiar"
