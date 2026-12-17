@@ -25,6 +25,9 @@ class TASSIARApp(tk.Tk):
         style.map("Treeview",background=[("selected",ACCENT)],foreground=[("selected","white")])
         style.configure("TCombobox",fieldbackground="#0c1728",background=PANEL2,foreground=TEXT)
         self.protocol("WM_DELETE_WINDOW",self.destroy)
+        self.session_timer=None
+        self.bind_all("<Any-KeyPress>",self._touch_session)
+        self.bind_all("<Button>",self._touch_session)
         self.show_setup() if not self.db.is_configured() else self.show_login()
 
     def clear(self):
@@ -77,7 +80,7 @@ class TASSIARApp(tk.Tk):
         tk.Label(top,text="TASSIAR",bg=PANEL,fg=ACCENT,font=("Segoe UI",17,"bold")).pack(side="right",padx=(20,8),pady=13)
         tk.Label(top,text=self.user["tenant_name"],bg=PANEL,fg=TEXT,font=("Segoe UI",12,"bold")).pack(side="right")
         tk.Label(top,text=self.user["full_name"]+"  |  "+self.user["role"],bg=PANEL,fg=MUTED).pack(side="right",padx=18)
-        self.button(top,"تسجيل الخروج",self.show_login).pack(side="left",padx=14,pady=8)
+        self.button(top,"تسجيل الخروج",self.logout).pack(side="left",padx=14,pady=8)
         body=tk.Frame(self,bg=BG);body.pack(fill="both",expand=True)
         nav=tk.Frame(body,bg=PANEL,width=205);nav.pack(side="right",fill="y");nav.pack_propagate(False)
         self.area=tk.Frame(body,bg=BG,padx=24,pady=22);self.area.pack(side="left",fill="both",expand=True)
@@ -92,7 +95,7 @@ class TASSIARApp(tk.Tk):
                ("الصندوق",self.cash,("manager","seller")),
                ("التقارير والأرباح",self.reports,("manager","accountant")),
                ("المستخدمون",self.users,("manager",)),
-               ("النسخ الاحتياطي",self.backups,("manager",))]
+               ("سجل التدقيق",self.audit_view,("manager","accountant")),\n               ("تغيير كلمة المرور",self.password_change,("manager","seller","stock","accountant")),\n               ("النسخ الاحتياطي",self.backups,("manager",))]
         for label,fn,roles in items:
             if self.user["role"] in roles:
                 tk.Button(nav,text=label,command=fn,bg=PANEL,fg=TEXT,activebackground=PANEL2,activeforeground="white",relief="flat",anchor="e",font=("Segoe UI",10,"bold"),padx=17,pady=13).pack(fill="x")
@@ -168,7 +171,14 @@ class TASSIARApp(tk.Tk):
             if not tree.selection():messagebox.showwarning("تنبيه","حدد منتجاً أولاً.");return
             pid=int(tree.selection()[0])
             self.dialog("تسوية المخزون",[("delta","الزيادة أو النقصان (+/-)","0","text"),("reason","سبب التسوية","","text")],lambda d:(self.s.adjust_stock(self.user,pid,int(d["delta"]),d["reason"]),load()))
-        self.button(bar,"بحث",load).pack(side="right");self.button(bar,"إضافة منتج",add,True).pack(side="left",padx=3);self.button(bar,"تعديل",edit).pack(side="left",padx=3);self.button(bar,"تسوية مخزون",adjust).pack(side="left",padx=3)
+        def export_csv():
+            path=filedialog.asksaveasfilename(defaultextension=".csv",filetypes=[("CSV","*.csv")])
+            if not path:return
+            records=self.s.list_products(self.user,q.get())
+            with open(path,"w",newline="",encoding="utf-8-sig") as f:
+                writer=csv.DictWriter(f,fieldnames=["sku","barcode","name","category","unit","purchase_price","sale_price","wholesale_price","quantity","min_quantity"]);writer.writeheader();writer.writerows([{k:r.get(k,"") for k in writer.fieldnames} for r in records])
+            messagebox.showinfo("تم","تم تصدير المنتجات إلى CSV.")
+        self.button(bar,"بحث",load).pack(side="right");self.button(bar,"تصدير CSV",export_csv).pack(side="left",padx=3);self.button(bar,"إضافة منتج",add,True).pack(side="left",padx=3);self.button(bar,"تعديل",edit).pack(side="left",padx=3);self.button(bar,"تسوية مخزون",adjust).pack(side="left",padx=3)
         q.bind("<Return>",lambda _:load());tree.bind("<Double-1>",edit);load()
 
     def pos(self):
@@ -344,7 +354,19 @@ class TASSIARApp(tk.Tk):
             self.s.set_user_active(self.user,uid,not bool(row["active"]));load()
         self.button(bar,"إضافة مستخدم",add,True).pack(side="left",padx=3);self.button(bar,"تفعيل / تعطيل",toggle).pack(side="left",padx=3);load()
 
-    def backups(self):
+
+    def password_change(self):
+        self.dialog("تغيير كلمة المرور",[("current","كلمة المرور الحالية","","password"),("new","كلمة المرور الجديدة — 12 حرفاً على الأقل","","password"),("confirm","تأكيد كلمة المرور الجديدة","","password")],
+            lambda d:self._save_password(d))
+    def _save_password(self,data):
+        if data["new"]!=data["confirm"]:raise BusinessError("تأكيد كلمة المرور غير مطابق.")
+        self.s.change_password(self.user,data["current"],data["new"])
+        messagebox.showinfo("تم","تم تغيير كلمة المرور بنجاح.")
+    def audit_view(self):
+        self.clear_area();self.heading("سجل التدقيق","تسجيل العمليات المهمة داخل المؤسسة")
+        rows=self.s.audit_history(self.user)
+        self.table([("id","ID",45),("created_at","التاريخ",160),("username","المستخدم",120),("action","العملية",160),("entity","الوحدة",120),("entity_id","رقم السجل",90),("details","التفاصيل",220)],rows)
+\n    def backups(self):
         self.clear_area();self.heading("النسخ الاحتياطي والاستعادة","النسخ مشفر بكلمة مرور مستقلة؛ احتفظ بها خارج الجهاز")
         self.button(self.area,"إنشاء نسخة احتياطية مشفرة",self.backup_create,True).pack(anchor="e",pady=8)
         self.button(self.area,"استعادة نسخة احتياطية",self.backup_restore).pack(anchor="e",pady=8)
