@@ -69,7 +69,7 @@ class Database:
             legacy.unlink(missing_ok=True)
         finally:target.unlink(missing_ok=True)
     def _migrate(self,conn):
-        additions={"sales":{"customer_id":"INTEGER REFERENCES customers(id)"},"sale_items":{"unit_cost":"INTEGER NOT NULL DEFAULT 0"},"stock_return_items":{"unit_cost":"INTEGER NOT NULL DEFAULT 0"},"users":{"failed_attempts":"INTEGER NOT NULL DEFAULT 0","locked_until":"TEXT"}}
+        additions={"products":{"category":"TEXT NOT NULL DEFAULT ''","unit":"TEXT NOT NULL DEFAULT 'قطعة'","active":"INTEGER NOT NULL DEFAULT 1"},"sales":{"customer_id":"INTEGER REFERENCES customers(id)"},"sale_items":{"unit_cost":"INTEGER NOT NULL DEFAULT 0"},"stock_return_items":{"unit_cost":"INTEGER NOT NULL DEFAULT 0"},"users":{"failed_attempts":"INTEGER NOT NULL DEFAULT 0","locked_until":"TEXT"}}
         for table,columns in additions.items():
             present={row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
             for name,declaration in columns.items():
