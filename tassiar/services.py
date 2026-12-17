@@ -261,6 +261,8 @@ class Services:
         with self.db.connect() as c:
             c.execute("BEGIN IMMEDIATE")
             if not c.execute("SELECT id FROM customers WHERE id=? AND tenant_id=?",(customer_id,user["tenant_id"])).fetchone():raise BusinessError("الزبون غير موجود.")
+            balance=c.execute("SELECT COALESCE(SUM(CASE WHEN direction='debit' THEN amount ELSE -amount END),0) b FROM customer_ledger WHERE tenant_id=? AND customer_id=?",(user["tenant_id"],customer_id)).fetchone()["b"]
+            if amount>balance:raise BusinessError("المبلغ أكبر من الدين المستحق على الزبون.")
             c.execute("INSERT INTO customer_ledger(tenant_id,customer_id,user_id,direction,amount,description) VALUES(?,?,?,?,?,?)",(user["tenant_id"],customer_id,user["id"],"credit",amount,description))
             if method=="نقدي":self._cash_tx(c,user,"in","تسديد زبون",amount,str(customer_id))
             self.audit(user["tenant_id"],user["id"],"قبض من زبون","customer",customer_id,str(amount),c)
@@ -272,6 +274,8 @@ class Services:
         with self.db.connect() as c:
             c.execute("BEGIN IMMEDIATE")
             if not c.execute("SELECT id FROM suppliers WHERE id=? AND tenant_id=?",(supplier_id,user["tenant_id"])).fetchone():raise BusinessError("المورد غير موجود.")
+            balance=c.execute("SELECT COALESCE(SUM(CASE WHEN direction='credit' THEN amount ELSE -amount END),0) b FROM supplier_ledger WHERE tenant_id=? AND supplier_id=?",(user["tenant_id"],supplier_id)).fetchone()["b"]
+            if amount>balance:raise BusinessError("المبلغ أكبر من الدين المستحق للمورد.")
             c.execute("INSERT INTO supplier_ledger(tenant_id,supplier_id,user_id,direction,amount,description) VALUES(?,?,?,?,?,?)",(user["tenant_id"],supplier_id,user["id"],"debit",amount,description))
             if method=="نقدي":self._cash_tx(c,user,"out","تسديد مورد",amount,str(supplier_id))
             self.audit(user["tenant_id"],user["id"],"دفع لمورد","supplier",supplier_id,str(amount),c)
