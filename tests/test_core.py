@@ -69,6 +69,14 @@ class CoreTests(unittest.TestCase):
         seller=self.s.login("TEST01","seller1","SellerPass123!")
         with self.assertRaises(BusinessError):
             self.s.add_product(seller,{"name":"غير مسموح","sku":"NO1"})
+    def test_return_restores_stock_and_reduces_profit(self):
+        pid=self.product(qty=10)
+        sale=self.s.complete_sale(self.user,[{"product_id":pid,"quantity":2}],100)
+        returned=self.s.return_sale(self.user,sale["id"],[{"product_id":pid,"quantity":1}],"منتج تالف")
+        self.assertEqual(returned["total"],50)
+        self.assertEqual(self.s.list_products(self.user)[0]["quantity"],9)
+        report=self.s.report_summary(self.user,"2000-01-01","2999-12-31")
+        self.assertEqual((report["revenue"],report["cost_of_goods"],report["gross_profit"]),(50,20,30))
     def test_encrypted_backup_restore(self):
         self.product()
         backup=self.root/"backup.tassiar"
