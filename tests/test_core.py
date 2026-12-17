@@ -104,6 +104,13 @@ class CoreTests(unittest.TestCase):
         pid=self.product()
         with self.assertRaises(BusinessError):
             self.s.complete_sale(self.user,[{"product_id":pid,"quantity":1},{"product_id":pid,"quantity":1}],100)
+    def test_multi_product_return_report_does_not_duplicate_refund(self):
+        p1=self.product("A1",5);p2=self.product("B1",5)
+        sale=self.s.complete_sale(self.user,[{"product_id":p1,"quantity":1},{"product_id":p2,"quantity":1}],100)
+        returned=self.s.return_sale(self.user,sale["id"],[{"product_id":p1,"quantity":1},{"product_id":p2,"quantity":1}],"إرجاع كامل")
+        self.assertEqual(returned["total"],100)
+        report=self.s.report_summary(self.user,"2000-01-01","2999-12-31")
+        self.assertEqual((report["revenue"],report["cost_of_goods"],report["gross_profit"]),(0,0,0))
     def test_encrypted_backup_restore(self):
         self.product()
         backup=self.root/"backup.tassiar"
