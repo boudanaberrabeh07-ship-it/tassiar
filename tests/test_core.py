@@ -9,6 +9,7 @@ class CoreTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name)
         self.s=Services(Database(self.root/"test.db"))
+        self.assertNotEqual((self.root/"test.db").read_bytes()[:16],b"SQLite format 3\\x00")
         self.s.setup_tenant("محل اختبار","TEST01","admin","مدير","StrongPass123!")
         self.user=self.s.login("TEST01","admin","StrongPass123!")
     def tearDown(self):self.tmp.cleanup()
@@ -77,6 +78,16 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(self.s.list_products(self.user)[0]["quantity"],9)
         report=self.s.report_summary(self.user,"2000-01-01","2999-12-31")
         self.assertEqual((report["revenue"],report["cost_of_goods"],report["gross_profit"]),(50,20,30))
+    def test_plain_sqlite_database_is_migrated_to_encrypted(self):
+        import sqlite3
+        legacy=self.root/"legacy.db"
+        with sqlite3.connect(legacy) as conn:
+            conn.execute("CREATE TABLE legacy_marker(value TEXT)")
+            conn.execute("INSERT INTO legacy_marker VALUES('preserved')")
+        db=Database(legacy)
+        self.assertNotEqual(legacy.read_bytes()[:16],b"SQLite format 3\\x00")
+        with db.connect() as conn:
+            self.assertEqual(conn.execute("SELECT value FROM legacy_marker").fetchone()["value"],"preserved")
     def test_encrypted_backup_restore(self):
         self.product()
         backup=self.root/"backup.tassiar"
