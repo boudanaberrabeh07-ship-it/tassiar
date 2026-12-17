@@ -1,0 +1,1 @@
+@echo off\nchcp 65001 >nul\ncd /d "%~dp0"\nwhere py >nul 2>nul\nif %errorlevel%==0 (py -3 main.py) else (python main.py)\nif errorlevel 1 (echo تعذر التشغيل. تأكد من تثبيت Python 3.11 أو أحدث. & pause)\n
