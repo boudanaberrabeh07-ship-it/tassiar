@@ -52,10 +52,11 @@ class Database:
         target=Path(name)
         legacy=self.path.with_suffix(self.path.suffix+".legacy")
         try:
-            with sqlite3.connect(str(self.path)) as source,sqlite3.connect(str(target)) as destination:
-                destination.execute("PRAGMA key = \"x'"+self.key.hex()+"'\"")
-                destination.execute("PRAGMA cipher_compatibility=4")
-                source.backup(destination)
+            with sqlite3.connect(str(self.path)) as source:
+                source.execute("ATTACH DATABASE ? AS encrypted KEY \"x'"+self.key.hex()+"'\"",(str(target),))
+                source.execute("SELECT sqlcipher_export('encrypted')")
+                source.execute("DETACH DATABASE encrypted")
+            with sqlite3.connect(str(target)) as destination:
                 if destination.execute("PRAGMA integrity_check").fetchone()[0]!="ok":
                     raise RuntimeError("تعذر تشفير قاعدة البيانات القديمة.")
             os.replace(self.path,legacy)
