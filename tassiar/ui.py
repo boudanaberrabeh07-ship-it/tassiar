@@ -106,7 +106,20 @@ class TASSIARApp(tk.Tk):
         nav=tk.Frame(content,bg=PANEL,width=238,highlightthickness=1,highlightbackground=BORDER)
         nav.pack(side="right",fill="y");nav.pack_propagate(False)
         tk.Label(nav,text="مساحة العمل",bg=PANEL,fg=MUTED,font=("Segoe UI",9,"bold"),anchor="e").pack(fill="x",padx=20,pady=(24,10))
-        self.area=tk.Frame(content,bg=BG,padx=30,pady=26);self.area.pack(side="left",fill="both",expand=True)
+        # مساحة عمل قابلة للتمرير مع بقاء الشريط العلوي والقائمة الجانبية ثابتين
+        workspace=tk.Frame(content,bg=BG)
+        workspace.pack(side="left",fill="both",expand=True)
+        self.workspace_canvas=tk.Canvas(workspace,bg=BG,highlightthickness=0,borderwidth=0)
+        workspace_scroll=ttk.Scrollbar(workspace,orient="vertical",command=self.workspace_canvas.yview,style="Vertical.TScrollbar")
+        self.workspace_canvas.configure(yscrollcommand=workspace_scroll.set)
+        workspace_scroll.pack(side="right",fill="y")
+        self.workspace_canvas.pack(side="left",fill="both",expand=True)
+        self.area=tk.Frame(self.workspace_canvas,bg=BG,padx=30,pady=26)
+        self._workspace_window=self.workspace_canvas.create_window((0,0),window=self.area,anchor="nw")
+        self.area.bind("<Configure>",lambda _ :self.workspace_canvas.configure(scrollregion=self.workspace_canvas.bbox("all")))
+        self.workspace_canvas.bind("<Configure>",lambda e:self.workspace_canvas.itemconfigure(self._workspace_window,width=e.width))
+        self.workspace_canvas.bind("<Enter>",self._enable_workspace_wheel)
+        self.workspace_canvas.bind("<Leave>",self._disable_workspace_wheel)
         items=[("لوحة التحكم","⌂",self.dashboard,("manager","seller","stock","accountant")),
                ("نقطة البيع","＋",self.pos,("manager","seller")),
                ("الفواتير والمبيعات","▤",self.sales,("manager","seller","accountant")),
@@ -132,6 +145,35 @@ class TASSIARApp(tk.Tk):
         tk.Label(nav,text="TASSIAR BUSINESS SUITE",bg=PANEL,fg="#60738d",font=("Segoe UI",8,"bold")).pack(side="bottom",pady=18)
         self.navigate(self.dashboard,"لوحة التحكم")
         self._touch_session()
+
+    def _enable_workspace_wheel(self,event=None):
+        # تفعيل عجلة الفأرة أثناء وجود المؤشر داخل مساحة العمل فقط
+        self.bind_all("<MouseWheel>",self._workspace_mousewheel)
+        self.bind_all("<Button-4>",self._workspace_mousewheel_linux)
+        self.bind_all("<Button-5>",self._workspace_mousewheel_linux)
+
+    def _disable_workspace_wheel(self,event=None):
+        self.unbind_all("<MouseWheel>")
+        self.unbind_all("<Button-4>")
+        self.unbind_all("<Button-5>")
+
+    def _workspace_mousewheel(self,event):
+        # اترك تمرير الجداول الداخلية لسلوك Treeview الطبيعي
+        widget=event.widget
+        while widget is not None:
+            if isinstance(widget,ttk.Treeview):
+                return
+            widget=getattr(widget,"master",None)
+        if getattr(event,"delta",0):
+            self.workspace_canvas.yview_scroll(int(-event.delta/120),"units")
+
+    def _workspace_mousewheel_linux(self,event):
+        widget=event.widget
+        while widget is not None:
+            if isinstance(widget,ttk.Treeview):
+                return
+            widget=getattr(widget,"master",None)
+        self.workspace_canvas.yview_scroll(-1 if event.num==4 else 1,"units")
 
     def navigate(self,fn,label):
         for name,button in self._nav_items.items():
