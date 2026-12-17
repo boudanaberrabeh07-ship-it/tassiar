@@ -312,14 +312,26 @@ class Services:
             c.execute("BEGIN IMMEDIATE")
             sale=c.execute("SELECT * FROM sales WHERE id=? AND tenant_id=? AND status='completed'",(sale_id,tid)).fetchone()
             if not sale:raise BusinessError("الفاتورة غير موجودة.")
-            normalized=[];total=0;returned_cost=0
+            sold_rows=c.execute("SELECT product_id,quantity,unit_price,unit_cost,line_total FROM sale_items WHERE sale_id=?",(sale_id,)).fetchall()
+            if sale["subtotal"]:
+                shares=[(sale["discount"]*r["line_total"])//sale["subtotal"] for r in sold_rows]
+                remainder=sale["discount"]-sum(shares)
+                order=sorted(range(len(sold_rows)),key=lambda i:(sale["discount"]*sold_rows[i]["line_total"])%sale["subtotal"],reverse=True)
+                for i in order[:remainder]:shares[i]+=1
+            else:shares=[0 for _ in sold_rows]
+            sold={r["product_id"]:{"quantity":r["quantity"],"unit_price":r["unit_price"],"unit_cost":r["unit_cost"],"net_total":r["line_total"]-shares[i]} for i,r in enumerate(sold_rows)}
+            normalized=[];pending={};total=0;returned_cost=0
             for it in items:
                 pid=int(it["product_id"]);qty=int(it["quantity"])
-                sold=c.execute("SELECT quantity,unit_price,unit_cost FROM sale_items WHERE sale_id=? AND product_id=?",(sale_id,pid)).fetchone()
+                row=sold.get(pid)
+                if not row or qty<=0:raise BusinessError("المنتج غير موجود في الفاتورة أو الكمية غير صالحة.")
                 returned=c.execute("SELECT COALESCE(SUM(ri.quantity),0) q FROM stock_return_items ri JOIN stock_returns r ON r.id=ri.return_id WHERE r.sale_id=? AND ri.product_id=?",(sale_id,pid)).fetchone()["q"]
-                if not sold or qty<=0 or qty>sold["quantity"]-returned:raise BusinessError("كمية الإرجاع تتجاوز الكمية المباعة.")
-                line=qty*sold["unit_price"];cost=qty*sold["unit_cost"]
-                total+=line;returned_cost+=cost;normalized.append((pid,qty,sold["unit_price"],sold["unit_cost"]))
+                already=returned+pending.get(pid,0)
+                if qty>row["quantity"]-already:raise BusinessError("كمية الإرجاع تتجاوز الكمية المباعة.")
+                refund=((already+qty)*row["net_total"])//row["quantity"]-(already*row["net_total"])//row["quantity"]
+                line_cost=qty*row["unit_cost"]
+                total+=refund;returned_cost+=line_cost;pending[pid]=pending.get(pid,0)+qty
+                normalized.append((pid,qty,row["unit_price"],row["unit_cost"]))
             cur=c.execute("INSERT INTO stock_returns(tenant_id,sale_id,user_id,reason,total) VALUES(?,?,?,?,?)",(tid,sale_id,user["id"],reason.strip(),total));rid=cur.lastrowid
             for pid,qty,price,cost in normalized:
                 c.execute("INSERT INTO stock_return_items(return_id,product_id,quantity,unit_price,unit_cost) VALUES(?,?,?,?,?)",(rid,pid,qty,price,cost))
