@@ -386,7 +386,8 @@ class TASSIARApp(tk.Tk):
         self.clear_area();self.heading("سجل التدقيق","تسجيل العمليات المهمة داخل المؤسسة")
         rows=self.s.audit_history(self.user)
         self.table([("id","ID",45),("created_at","التاريخ",160),("username","المستخدم",120),("action","العملية",160),("entity","الوحدة",120),("entity_id","رقم السجل",90),("details","التفاصيل",220)],rows)
-\n    def backups(self):
+
+    def backups(self):
         self.clear_area();self.heading("النسخ الاحتياطي والاستعادة","النسخ مشفر بكلمة مرور مستقلة؛ احتفظ بها خارج الجهاز")
         self.button(self.area,"إنشاء نسخة احتياطية مشفرة",self.backup_create,True).pack(anchor="e",pady=8)
         self.button(self.area,"استعادة نسخة احتياطية",self.backup_restore).pack(anchor="e",pady=8)
