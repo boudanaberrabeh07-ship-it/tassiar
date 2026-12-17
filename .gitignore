@@ -7,3 +7,11 @@ venv/
 .env
 dist/
 build/
+
+# Local encrypted database keys, backups and temporary plaintext files
+*.key
+*.dpapi
+*.legacy
+*.restore
+*.plain
+*.tassiar
