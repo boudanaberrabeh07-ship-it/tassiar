@@ -1,133 +1,360 @@
+import csv
+import html
+import tempfile
+import webbrowser
+from pathlib import Path
 import tkinter as tk
-from tkinter import ttk,messagebox,simpledialog
+from tkinter import ttk, messagebox, simpledialog, filedialog
+
 from .database import Database
-from .services import Services,BusinessError
-BG="#0b1220"; PANEL="#111c2e"; PANEL2="#17243a"; ACCENT="#19a7a1"; TEXT="#edf3fa"; MUTED="#9aabc0"
+from .services import Services, BusinessError
+from .backup import create_encrypted_backup, restore_encrypted_backup
+
+BG="#0b1220"; PANEL="#111c2e"; PANEL2="#17243a"; ACCENT="#19a7a1"
+TEXT="#edf3fa"; MUTED="#9aabc0"; RED="#d65d65"
+
 class TASSIARApp(tk.Tk):
- def __init__(self):
-  super().__init__(); self.title("TASSIAR | نظام إدارة المحلات"); self.geometry("1250x780"); self.minsize(1000,650)
-  self.configure(bg=BG); self.db=Database(); self.s=Services(self.db); self.user=None; self.cart=[]
-  st=ttk.Style(self); st.theme_use("clam"); st.configure("Treeview",background=PANEL,foreground=TEXT,fieldbackground=PANEL,rowheight=31,font=("Segoe UI",10)); st.configure("Treeview.Heading",background=PANEL2,foreground=TEXT,font=("Segoe UI",10,"bold"))
-  self.show_setup() if not self.db.is_configured() else self.show_login()
- def clear(self):
-  for w in self.winfo_children():w.destroy()
- def entry(self,p,show=None):
-  return tk.Entry(p,justify="right",font=("Segoe UI",11),bg="#0c1728",fg=TEXT,insertbackground=TEXT,relief="flat",show=show,highlightthickness=1,highlightbackground="#293b54",highlightcolor=ACCENT)
- def btn(self,p,t,fn,primary=False):
-  return tk.Button(p,text=t,command=fn,bg=ACCENT if primary else PANEL2,fg="white",activebackground="#138984",relief="flat",bd=0,cursor="hand2",font=("Segoe UI",10,"bold"),padx=17,pady=10)
- def field(self,p,title,show=None):
-  tk.Label(p,text=title,bg=p.cget("bg"),fg=MUTED,font=("Segoe UI",10,"bold"),anchor="e").pack(anchor="e",pady=(9,3))
-  e=self.entry(p,show);e.pack(fill="x",ipady=8);return e
- def auth(self,title,sub):
-  self.clear();base=tk.Frame(self,bg=BG);base.pack(fill="both",expand=True)
-  c=tk.Frame(base,bg=PANEL,padx=36,pady=30,highlightthickness=1,highlightbackground="#293b54");c.place(relx=.5,rely=.5,anchor="center",width=430)
-  tk.Label(c,text="TASSIAR",bg=PANEL,fg=ACCENT,font=("Segoe UI",26,"bold")).pack(anchor="e")
-  tk.Label(c,text=title,bg=PANEL,fg=TEXT,font=("Segoe UI",17,"bold")).pack(anchor="e",pady=(12,3))
-  tk.Label(c,text=sub,bg=PANEL,fg=MUTED,font=("Segoe UI",10)).pack(anchor="e")
-  return c
- def show_setup(self):
-  c=self.auth("إعداد المؤسسة لأول مرة","أنشئ المؤسسة وحساب المدير")
-  n=self.field(c,"اسم المؤسسة");code=self.field(c,"رمز المؤسسة");full=self.field(c,"اسم المدير");u=self.field(c,"اسم المستخدم");p=self.field(c,"كلمة المرور — 10 أحرف على الأقل","•");p2=self.field(c,"تأكيد كلمة المرور","•")
-  def save():
-   if p.get()!=p2.get():messagebox.showerror("خطأ","كلمتا المرور غير متطابقتين.");return
-   try:self.s.setup_tenant(n.get(),code.get(),u.get(),full.get(),p.get());messagebox.showinfo("تم","تم إنشاء المؤسسة. سجّل الدخول.");self.show_login()
-   except (BusinessError,ValueError) as e:messagebox.showerror("تعذر الإنشاء",str(e))
-  self.btn(c,"إنشاء المؤسسة",save,True).pack(fill="x",pady=(20,0))
- def show_login(self):
-  c=self.auth("تسجيل الدخول","أدخل رمز المؤسسة وبيانات حسابك")
-  code=self.field(c,"رمز المؤسسة");u=self.field(c,"اسم المستخدم");p=self.field(c,"كلمة المرور","•")
-  def go():
-   try:self.user=self.s.login(code.get(),u.get(),p.get());self.show_main()
-   except BusinessError as e:messagebox.showerror("تعذر الدخول",str(e))
-  self.btn(c,"دخول",go,True).pack(fill="x",pady=(20,0));p.bind("<Return>",lambda _:go())
- def show_main(self):
-  self.clear();top=tk.Frame(self,bg=PANEL);top.pack(fill="x")
-  tk.Label(top,text=f"TASSIAR  |  {self.user['tenant_name']}",bg=PANEL,fg=TEXT,font=("Segoe UI",15,"bold")).pack(side="right",padx=22,pady=16)
-  tk.Label(top,text=self.user["full_name"],bg=PANEL,fg=MUTED).pack(side="right",padx=12);self.btn(top,"تسجيل الخروج",self.show_login).pack(side="left",padx=16,pady=9)
-  body=tk.Frame(self,bg=BG);body.pack(fill="both",expand=True);nav=tk.Frame(body,bg=PANEL,width=200);nav.pack(side="right",fill="y")
-  self.area=tk.Frame(body,bg=BG,padx=24,pady=22);self.area.pack(side="left",fill="both",expand=True)
-  for t,f in [("لوحة التحكم",self.dashboard),("المنتجات والمخزون",self.products),("نقطة البيع",self.pos)]:
-   tk.Button(nav,text=t,command=f,bg=PANEL,fg=TEXT,activebackground=PANEL2,relief="flat",anchor="e",font=("Segoe UI",11,"bold"),padx=20,pady=18).pack(fill="x")
-  self.dashboard()
- def clear_area(self):
-  for w in self.area.winfo_children():w.destroy()
- def heading(self,t,sub):
-  tk.Label(self.area,text=t,bg=BG,fg=TEXT,font=("Segoe UI",21,"bold"),anchor="e").pack(fill="x")
-  tk.Label(self.area,text=sub,bg=BG,fg=MUTED,font=("Segoe UI",10),anchor="e").pack(fill="x",pady=(4,18))
- def dashboard(self):
-  self.clear_area();self.heading("لوحة التحكم","ملخص المبيعات والمخزون المسجلين");d=self.s.dashboard(self.user["tenant_id"])
-  cards=[("مبيعات اليوم",f'{d["sales"]:,} دج'),("فواتير اليوم",d["invoices"]),("عدد المنتجات",d["products"]),("قيمة المخزون",f'{d["stock_value"]:,} دج'),("مخزون منخفض",d["low_stock"])]
-  g=tk.Frame(self.area,bg=BG);g.pack(fill="x")
-  for i,(a,b) in enumerate(cards):
-   x=tk.Frame(g,bg=PANEL,padx=18,pady=22);x.grid(row=i//3,column=2-i%3,sticky="nsew",padx=6,pady=6)
-   tk.Label(x,text=a,bg=PANEL,fg=MUTED).pack(anchor="e");tk.Label(x,text=str(b),bg=PANEL,fg=ACCENT,font=("Segoe UI",18,"bold")).pack(anchor="e",pady=8)
-  for i in range(3):g.columnconfigure(i,weight=1)
-  tk.Label(self.area,text="الأرباح الصافية والتقارير المالية المتقدمة لم تُفعّل بعد.",bg=BG,fg=MUTED).pack(anchor="e",pady=22)
- def products(self):
-  self.clear_area();self.heading("المنتجات والمخزون","ابحث بالاسم أو الكود أو الباركود — انقر مرتين للتعديل")
-  bar=tk.Frame(self.area,bg=BG);bar.pack(fill="x",pady=(0,10));q=self.entry(bar);q.pack(side="right",fill="x",expand=True,ipady=8,padx=8)
-  tree=ttk.Treeview(self.area,columns=("sku","barcode","name","buy","sell","qty","min"),show="headings")
-  heads={"sku":"الكود","barcode":"الباركود","name":"اسم المنتج","buy":"شراء","sell":"بيع","qty":"الكمية","min":"حد التنبيه"}
-  for k,v in heads.items():tree.heading(k,text=v);tree.column(k,anchor="e",width=115 if k!="name" else 280)
-  tree.pack(fill="both",expand=True)
-  def load():
-   tree.delete(*tree.get_children())
-   for p in self.s.list_products(self.user["tenant_id"],q.get()):tree.insert("","end",iid=str(p["id"]),values=(p["sku"],p["barcode"] or "",p["name"],p["purchase_price"],p["sale_price"],p["quantity"],p["min_quantity"]))
-  self.btn(bar,"بحث",load).pack(side="right");self.btn(bar,"إضافة منتج",lambda:self.product_dialog(refresh=load),True).pack(side="left")
-  def edit(_):
-   sel=tree.selection()
-   if sel:
-    p=next((x for x in self.s.list_products(self.user["tenant_id"]) if str(x["id"])==sel[0]),None)
-    if p:self.product_dialog(p,load)
-  tree.bind("<Double-1>",edit);q.bind("<Return>",lambda _:load());load()
- def product_dialog(self,p=None,refresh=None):
-  w=tk.Toplevel(self);w.title("بيانات المنتج");w.geometry("430x590");w.configure(bg=PANEL);w.transient(self);w.grab_set()
-  tk.Label(w,text="بيانات المنتج",bg=PANEL,fg=TEXT,font=("Segoe UI",16,"bold")).pack(anchor="e",padx=20,pady=12);fields={}
-  for k,t in [("name","اسم المنتج"),("sku","الكود الداخلي"),("barcode","الباركود"),("purchase_price","سعر الشراء"),("sale_price","سعر البيع"),("wholesale_price","سعر الجملة"),("quantity","الكمية"),("min_quantity","الحد الأدنى")]:
-   e=self.field(w,t)
-   if p:e.insert(0,str(p.get(k) or ""))
-   elif k not in ("name","sku","barcode"):e.insert(0,"0")
-   e.pack_configure(padx=20);fields[k]=e
-  def save():
-   d={k:e.get().strip() for k,e in fields.items()}
-   try:
-    if p:self.s.update_product(self.user,p["id"],d)
-    else:self.s.add_product(self.user,d)
-    if refresh:refresh()
-    w.destroy()
-   except (BusinessError,ValueError) as e:messagebox.showerror("خطأ",str(e),parent=w)
-  self.btn(w,"حفظ",save,True).pack(fill="x",padx=20,pady=16)
- def pos(self):
-  self.clear_area();self.heading("نقطة البيع","امسح الباركود بقارئ يعمل كلوحة مفاتيح ثم اضغط Enter")
-  bar=tk.Frame(self.area,bg=BG);bar.pack(fill="x");scan=self.entry(bar);scan.pack(side="right",fill="x",expand=True,ipady=9,padx=8)
-  tree=ttk.Treeview(self.area,columns=("name","qty","price","total"),show="headings",height=13)
-  for k,t in [("name","المنتج"),("qty","الكمية"),("price","السعر"),("total","الإجمالي")]:tree.heading(k,text=t);tree.column(k,anchor="e",width=150)
-  tree.pack(fill="both",expand=True,pady=12);total=tk.Label(self.area,text="الإجمالي: 0 دج",bg=BG,fg=ACCENT,font=("Segoe UI",18,"bold"));total.pack(anchor="e",pady=8)
-  def draw():
-   tree.delete(*tree.get_children())
-   for i,x in enumerate(self.cart):tree.insert("","end",iid=str(i),values=(x["name"],x["quantity"],x["unit_price"],x["unit_price"]*x["quantity"]))
-   total.config(text=f'الإجمالي: {sum(x["unit_price"]*x["quantity"] for x in self.cart):,} دج')
-  def add():
-   code=scan.get().strip()
-   if code:
-    p=self.s.get_product_by_barcode(self.user["tenant_id"],code)
-    if not p:messagebox.showwarning("غير موجود","الباركود غير مسجل. أضف المنتج أولاً.")
-    else:
-     old=next((x for x in self.cart if x["product_id"]==p["id"]),None)
-     if old:old["quantity"]+=1
-     else:self.cart.append({"product_id":p["id"],"name":p["name"],"quantity":1,"unit_price":p["sale_price"]})
-     draw()
-   scan.delete(0,"end");scan.focus_set()
-  scan.bind("<Return>",lambda _:add());self.btn(bar,"إضافة",add).pack(side="right")
-  actions=tk.Frame(self.area,bg=BG);actions.pack(fill="x")
-  def remove():
-   if tree.selection():self.cart.pop(int(tree.selection()[0]));draw()
-  def checkout():
-   if not self.cart:messagebox.showwarning("تنبيه","الفاتورة فارغة.");return
-   due=sum(x["unit_price"]*x["quantity"] for x in self.cart);paid=simpledialog.askinteger("الدفع","المبلغ المستلم بالدينار:",initialvalue=due,minvalue=0,parent=self)
-   if paid is None:return
-   try:
-    r=self.s.complete_sale(self.user,self.cart,paid);self.cart=[];draw()
-    messagebox.showinfo("تم حفظ البيع",f'رقم الفاتورة: {r["invoice_no"]}\nالإجمالي: {r["total"]:,} دج\nالباقي: {r["change"]:,} دج')
-   except BusinessError as e:messagebox.showerror("تعذر البيع",str(e))
-  self.btn(actions,"حذف السطر المحدد",remove).pack(side="right");self.btn(actions,"إتمام البيع",checkout,True).pack(side="left");scan.focus_set()
+    def __init__(self):
+        super().__init__()
+        self.title("TASSIAR | نظام إدارة المحلات")
+        self.geometry("1380x850");self.minsize(1080,700);self.configure(bg=BG)
+        self.db=Database();self.s=Services(self.db);self.user=None;self.cart=[]
+        style=ttk.Style(self);style.theme_use("clam")
+        style.configure("Treeview",background=PANEL,foreground=TEXT,fieldbackground=PANEL,rowheight=32,font=("Segoe UI",10),borderwidth=0)
+        style.configure("Treeview.Heading",background=PANEL2,foreground=TEXT,font=("Segoe UI",10,"bold"),relief="flat")
+        style.map("Treeview",background=[("selected",ACCENT)],foreground=[("selected","white")])
+        style.configure("TCombobox",fieldbackground="#0c1728",background=PANEL2,foreground=TEXT)
+        self.protocol("WM_DELETE_WINDOW",self.destroy)
+        self.show_setup() if not self.db.is_configured() else self.show_login()
+
+    def clear(self):
+        for w in self.winfo_children():w.destroy()
+
+    def entry(self,parent,show=None):
+        return tk.Entry(parent,justify="right",font=("Segoe UI",11),bg="#0c1728",fg=TEXT,insertbackground=TEXT,relief="flat",show=show,highlightthickness=1,highlightbackground="#293b54",highlightcolor=ACCENT)
+
+    def button(self,parent,label,command,primary=False):
+        return tk.Button(parent,text=label,command=command,bg=ACCENT if primary else PANEL2,fg="white",activebackground="#138984",activeforeground="white",relief="flat",bd=0,cursor="hand2",font=("Segoe UI",10,"bold"),padx=16,pady=9)
+
+    def field(self,parent,label,default="",show=None):
+        tk.Label(parent,text=label,bg=parent.cget("bg"),fg=MUTED,font=("Segoe UI",10,"bold"),anchor="e").pack(fill="x",pady=(8,3))
+        e=self.entry(parent,show);e.pack(fill="x",ipady=7);e.insert(0,str(default));return e
+
+    def auth_card(self,title,subtitle):
+        self.clear();base=tk.Frame(self,bg=BG);base.pack(fill="both",expand=True)
+        c=tk.Frame(base,bg=PANEL,padx=36,pady=30,highlightthickness=1,highlightbackground="#293b54")
+        c.place(relx=.5,rely=.5,anchor="center",width=450)
+        tk.Label(c,text="TASSIAR",bg=PANEL,fg=ACCENT,font=("Segoe UI",27,"bold")).pack(anchor="e")
+        tk.Label(c,text=title,bg=PANEL,fg=TEXT,font=("Segoe UI",17,"bold")).pack(anchor="e",pady=(12,3))
+        tk.Label(c,text=subtitle,bg=PANEL,fg=MUTED,font=("Segoe UI",10)).pack(anchor="e")
+        return c
+
+    def show_setup(self):
+        c=self.auth_card("إعداد المؤسسة لأول مرة","إنشاء قاعدة بيانات محلية وحساب المدير")
+        name=self.field(c,"اسم المؤسسة");code=self.field(c,"رمز المؤسسة — أحرف إنجليزية وأرقام")
+        full=self.field(c,"اسم المدير");username=self.field(c,"اسم المستخدم")
+        password=self.field(c,"كلمة المرور — 12 حرفاً على الأقل",show="•")
+        confirm=self.field(c,"تأكيد كلمة المرور",show="•")
+        def save():
+            if password.get()!=confirm.get():messagebox.showerror("خطأ","كلمتا المرور غير متطابقتين.");return
+            try:
+                self.s.setup_tenant(name.get(),code.get(),username.get(),full.get(),password.get())
+                messagebox.showinfo("تم","تم إنشاء المؤسسة. سجل الدخول الآن.");self.show_login()
+            except (BusinessError,ValueError) as e:messagebox.showerror("تعذر الإنشاء",str(e))
+        self.button(c,"إنشاء المؤسسة",save,True).pack(fill="x",pady=(20,0))
+
+    def show_login(self):
+        c=self.auth_card("تسجيل الدخول","أدخل رمز المؤسسة وبيانات المستخدم")
+        code=self.field(c,"رمز المؤسسة");username=self.field(c,"اسم المستخدم");password=self.field(c,"كلمة المرور",show="•")
+        def go():
+            try:self.user=self.s.login(code.get(),username.get(),password.get());self.show_main()
+            except BusinessError as e:messagebox.showerror("تعذر الدخول",str(e))
+        self.button(c,"دخول",go,True).pack(fill="x",pady=(20,0));password.bind("<Return>",lambda _ :go())
+
+    def show_main(self):
+        self.clear();self.cart=[]
+        top=tk.Frame(self,bg=PANEL);top.pack(fill="x")
+        tk.Label(top,text="TASSIAR",bg=PANEL,fg=ACCENT,font=("Segoe UI",17,"bold")).pack(side="right",padx=(20,8),pady=13)
+        tk.Label(top,text=self.user["tenant_name"],bg=PANEL,fg=TEXT,font=("Segoe UI",12,"bold")).pack(side="right")
+        tk.Label(top,text=self.user["full_name"]+"  |  "+self.user["role"],bg=PANEL,fg=MUTED).pack(side="right",padx=18)
+        self.button(top,"تسجيل الخروج",self.show_login).pack(side="left",padx=14,pady=8)
+        body=tk.Frame(self,bg=BG);body.pack(fill="both",expand=True)
+        nav=tk.Frame(body,bg=PANEL,width=205);nav.pack(side="right",fill="y");nav.pack_propagate(False)
+        self.area=tk.Frame(body,bg=BG,padx=24,pady=22);self.area.pack(side="left",fill="both",expand=True)
+        items=[("لوحة التحكم",self.dashboard,("manager","seller","stock","accountant")),
+               ("نقطة البيع",self.pos,("manager","seller")),
+               ("الفواتير والمبيعات",self.sales,("manager","seller","accountant")),
+               ("المنتجات والمخزون",self.products,("manager","stock")),
+               ("المشتريات",self.purchases,("manager","stock","accountant")),
+               ("الزبائن",lambda:self.parties("customer"),("manager","seller","accountant")),
+               ("الموردون",lambda:self.parties("supplier"),("manager","stock","accountant")),
+               ("المصاريف",self.expenses,("manager","accountant")),
+               ("الصندوق",self.cash,("manager","seller")),
+               ("التقارير والأرباح",self.reports,("manager","accountant")),
+               ("المستخدمون",self.users,("manager",)),
+               ("النسخ الاحتياطي",self.backups,("manager",))]
+        for label,fn,roles in items:
+            if self.user["role"] in roles:
+                tk.Button(nav,text=label,command=fn,bg=PANEL,fg=TEXT,activebackground=PANEL2,activeforeground="white",relief="flat",anchor="e",font=("Segoe UI",10,"bold"),padx=17,pady=13).pack(fill="x")
+        self.dashboard()
+
+    def clear_area(self):
+        for w in self.area.winfo_children():w.destroy()
+
+    def heading(self,title,subtitle=""):
+        tk.Label(self.area,text=title,bg=BG,fg=TEXT,font=("Segoe UI",22,"bold"),anchor="e").pack(fill="x")
+        if subtitle:tk.Label(self.area,text=subtitle,bg=BG,fg=MUTED,font=("Segoe UI",10),anchor="e").pack(fill="x",pady=(4,16))
+
+    def dialog(self,title,fields,on_save,width=470):
+        w=tk.Toplevel(self);w.title(title);w.geometry(f"{width}x{min(780,180+len(fields)*76)}")
+        w.configure(bg=PANEL);w.transient(self);w.grab_set()
+        tk.Label(w,text=title,bg=PANEL,fg=TEXT,font=("Segoe UI",16,"bold")).pack(anchor="e",padx=22,pady=14)
+        body=tk.Frame(w,bg=PANEL,padx=22);body.pack(fill="both",expand=True)
+        controls={}
+        for key,label,default,kind in fields:
+            if kind=="choice":
+                tk.Label(body,text=label,bg=PANEL,fg=MUTED,anchor="e").pack(fill="x",pady=(8,3))
+                var=tk.StringVar(value=default);widget=ttk.Combobox(body,textvariable=var,values=kind[1] if isinstance(kind,tuple) else [],state="readonly")
+                widget.pack(fill="x",ipady=5);controls[key]=var
+            else:
+                controls[key]=self.field(body,label,default,show="•" if kind=="password" else None)
+        def save():
+            data={k:(v.get() if hasattr(v,"get") else str(v)) for k,v in controls.items()}
+            try:
+                on_save(data);w.destroy()
+            except (BusinessError,ValueError,TypeError) as e:messagebox.showerror("تعذر الحفظ",str(e),parent=w)
+        self.button(w,"حفظ",save,True).pack(fill="x",padx=22,pady=18)
+
+    def table(self,columns,rows):
+        frame=tk.Frame(self.area,bg=BG);frame.pack(fill="both",expand=True,pady=8)
+        tree=ttk.Treeview(frame,columns=[x[0] for x in columns],show="headings")
+        for key,label,width in columns:tree.heading(key,text=label);tree.column(key,anchor="e",width=width)
+        sy=ttk.Scrollbar(frame,orient="vertical",command=tree.yview);tree.configure(yscrollcommand=sy.set)
+        tree.pack(side="left",fill="both",expand=True);sy.pack(side="right",fill="y")
+        for row in rows:tree.insert("","end",iid=str(row.get("id",len(tree.get_children()))),values=[row.get(x[0],"") for x in columns])
+        return tree
+
+    def dashboard(self):
+        self.clear_area();self.heading("لوحة التحكم","مؤشرات التشغيل اليومية — القيم بالدينار الجزائري")
+        d=self.s.dashboard(self.user)
+        cards=[("مبيعات اليوم",f'{d["sales"]:,} دج'),("الفواتير",d["invoices"]),("المنتجات",d["products"]),("قيمة المخزون",f'{d["stock_value"]:,} دج'),("ديون الزبائن الجديدة",f'{d["receivables"]:,} دج'),("مصاريف اليوم",f'{d["expenses"]:,} دج'),("تنبيهات المخزون",d["low_stock"])]
+        grid=tk.Frame(self.area,bg=BG);grid.pack(fill="x")
+        for i,(label,value) in enumerate(cards):
+            card=tk.Frame(grid,bg=PANEL,padx=18,pady=18);card.grid(row=i//3,column=2-i%3,sticky="nsew",padx=6,pady=6)
+            tk.Label(card,text=label,bg=PANEL,fg=MUTED).pack(anchor="e")
+            tk.Label(card,text=str(value),bg=PANEL,fg=ACCENT,font=("Segoe UI",18,"bold")).pack(anchor="e",pady=(8,0))
+        for i in range(3):grid.columnconfigure(i,weight=1)
+        tk.Label(self.area,text="تنبيه محاسبي: الربح الظاهر في التقارير تقديري تشغيلي، وليس بديلاً عن المحاسبة القانونية والضرائب.",bg=BG,fg=MUTED,anchor="e").pack(fill="x",pady=18)
+
+    def products(self):
+        self.clear_area();self.heading("المنتجات والمخزون","إدارة الأسعار والباركود والكميات وحركات المخزون")
+        bar=tk.Frame(self.area,bg=BG);bar.pack(fill="x",pady=(0,8));q=self.entry(bar);q.pack(side="right",fill="x",expand=True,ipady=8,padx=6)
+        columns=[("id","ID",45),("sku","الكود",100),("barcode","الباركود",130),("name","المنتج",230),("purchase_price","شراء",85),("sale_price","بيع",85),("quantity","المخزون",75),("min_quantity","حد التنبيه",85)]
+        tree=self.table(columns,[])
+        def load():
+            tree.delete(*tree.get_children())
+            for p in self.s.list_products(self.user,q.get()):
+                tree.insert("","end",iid=str(p["id"]),values=(p["id"],p["sku"],p["barcode"] or "",p["name"],p["purchase_price"],p["sale_price"],p["quantity"],p["min_quantity"]))
+        def add():
+            fields=[("name","اسم المنتج","","text"),("sku","الكود الداخلي","","text"),("barcode","الباركود","","text"),("category","الصنف","","text"),("unit","الوحدة","قطعة","text"),("purchase_price","سعر الشراء","0","text"),("sale_price","سعر البيع","0","text"),("wholesale_price","سعر الجملة","0","text"),("quantity","الرصيد الافتتاحي","0","text"),("min_quantity","حد التنبيه","0","text")]
+            self.dialog("إضافة منتج",fields,lambda d:(self.s.add_product(self.user,d),load()))
+        def edit(_=None):
+            if not tree.selection():return
+            pid=int(tree.selection()[0]);p=next((x for x in self.s.list_products(self.user) if x["id"]==pid),None)
+            if not p:return
+            fields=[(k,l,str(p.get(k,"") or ""), "text") for k,l in [("name","اسم المنتج"),("sku","الكود"),("barcode","الباركود"),("category","الصنف"),("unit","الوحدة"),("purchase_price","سعر الشراء"),("sale_price","سعر البيع"),("wholesale_price","سعر الجملة"),("quantity","الكمية الحالية"),("min_quantity","حد التنبيه")]]
+            self.dialog("تعديل منتج",fields,lambda d:(self.s.update_product(self.user,pid,d),load()))
+        def adjust():
+            if not tree.selection():messagebox.showwarning("تنبيه","حدد منتجاً أولاً.");return
+            pid=int(tree.selection()[0])
+            self.dialog("تسوية المخزون",[("delta","الزيادة أو النقصان (+/-)","0","text"),("reason","سبب التسوية","","text")],lambda d:(self.s.adjust_stock(self.user,pid,int(d["delta"]),d["reason"]),load()))
+        self.button(bar,"بحث",load).pack(side="right");self.button(bar,"إضافة منتج",add,True).pack(side="left",padx=3);self.button(bar,"تعديل",edit).pack(side="left",padx=3);self.button(bar,"تسوية مخزون",adjust).pack(side="left",padx=3)
+        q.bind("<Return>",lambda _:load());tree.bind("<Double-1>",edit);load()
+
+    def pos(self):
+        self.clear_area();self.heading("نقطة البيع","قارئ الباركود يعمل كلوحة مفاتيح؛ يمكن البحث بالكود الداخلي أيضاً")
+        bar=tk.Frame(self.area,bg=BG);bar.pack(fill="x");scan=self.entry(bar);scan.pack(side="right",fill="x",expand=True,ipady=9,padx=6)
+        cart_frame=tk.Frame(self.area,bg=BG);cart_frame.pack(fill="both",expand=True,pady=12)
+        tree=ttk.Treeview(cart_frame,columns=("name","qty","price","total"),show="headings",height=12)
+        for k,t in [("name","المنتج"),("qty","الكمية"),("price","السعر"),("total","الإجمالي")]:tree.heading(k,text=t);tree.column(k,anchor="e",width=170)
+        tree.pack(fill="both",expand=True)
+        total_label=tk.Label(self.area,text="الإجمالي: 0 دج",bg=BG,fg=ACCENT,font=("Segoe UI",18,"bold"));total_label.pack(anchor="e",pady=8)
+        def draw():
+            tree.delete(*tree.get_children())
+            for i,x in enumerate(self.cart):tree.insert("","end",iid=str(i),values=(x["name"],x["quantity"],x["unit_price"],x["unit_price"]*x["quantity"]))
+            total_label.config(text=f'الإجمالي: {sum(x["unit_price"]*x["quantity"] for x in self.cart):,} دج')
+        def add():
+            code=scan.get().strip()
+            if not code:return
+            p=self.s.get_product_by_barcode(self.user,code)
+            if not p:
+                matches=self.s.list_products(self.user,code)
+                p=next((x for x in matches if x["sku"].lower()==code.lower()),None)
+            if not p:messagebox.showwarning("غير موجود","لم يتم العثور على المنتج. تحقق من الباركود أو الكود الداخلي.")
+            else:
+                item=next((x for x in self.cart if x["product_id"]==p["id"]),None)
+                if item:item["quantity"]+=1
+                else:self.cart.append({"product_id":p["id"],"name":p["name"],"quantity":1,"unit_price":p["sale_price"]})
+                draw()
+            scan.delete(0,"end");scan.focus_set()
+        scan.bind("<Return>",lambda _:add());self.button(bar,"إضافة للفاتورة",add,True).pack(side="left")
+        actions=tk.Frame(self.area,bg=BG);actions.pack(fill="x")
+        def remove():
+            if tree.selection():self.cart.pop(int(tree.selection()[0]));draw()
+        def change_qty():
+            if not tree.selection():return
+            i=int(tree.selection()[0]);qty=simpledialog.askinteger("تعديل الكمية","الكمية الجديدة:",initialvalue=self.cart[i]["quantity"],minvalue=1,parent=self)
+            if qty:self.cart[i]["quantity"]=qty;draw()
+        def checkout():
+            if not self.cart:messagebox.showwarning("تنبيه","الفاتورة فارغة.");return
+            due=sum(x["unit_price"]*x["quantity"] for x in self.cart)
+            data={"items":[dict(x) for x in self.cart],"total":due}
+            self.dialog("إتمام البيع",[("paid","المبلغ المستلم",str(due),"text"),("discount","التخفيض","0","text"),("customer_id","رقم الزبون (مطلوب للبيع الآجل)","","text"),("payment_method","طريقة الدفع","نقدي","text")],
+              lambda d:self.finish_sale(data,d,draw))
+        self.button(actions,"حذف السطر",remove).pack(side="right",padx=3);self.button(actions,"تعديل الكمية",change_qty).pack(side="right",padx=3);self.button(actions,"إتمام البيع",checkout,True).pack(side="left")
+        scan.focus_set()
+
+    def finish_sale(self,cart,data,draw):
+        cid=cart["customer_id"].strip()
+        result=self.s.complete_sale(self.user,data["items"],int(cart["paid"]),int(cart["discount"]),int(cid) if cid else None,cart["payment_method"])
+        self.cart=[];draw()
+        receipt=self.make_receipt(result,data["items"])
+        messagebox.showinfo("تم تسجيل البيع",f'الفاتورة: {result["invoice_no"]}\nالإجمالي: {result["total"]:,} دج\nالمدفوع: {result["paid"]:,} دج\nالمتبقي: {result["due"]:,} دج\nالباقي للزبون: {result["change"]:,} دج\n\nتم إنشاء نسخة HTML للطباعة: {receipt}')
+
+    def make_receipt(self,result,items):
+        rows="".join(f"<tr><td>{html.escape(x['name'])}</td><td>{x['quantity']}</td><td>{x['unit_price']}</td><td>{x['quantity']*x['unit_price']}</td></tr>" for x in items)
+        page=f"""<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><title>فاتورة {result['invoice_no']}</title><style>body{{font-family:Arial;margin:30px;color:#111}}table{{width:100%;border-collapse:collapse}}td,th{{border:1px solid #aaa;padding:9px;text-align:right}}h1{{text-align:center}}@media print{{button{{display:none}}}}</style><h1>{html.escape(self.user['tenant_name'])}</h1><h3>فاتورة بيع: {result['invoice_no']}</h3><table><tr><th>المنتج</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr>{rows}</table><h3>المجموع: {result['total']:,} دج</h3><p>المدفوع: {result['paid']:,} دج — المتبقي: {result['due']:,} دج — الباقي: {result['change']:,} دج</p><button onclick="window.print()">طباعة الفاتورة</button></html>"""
+        path=Path(tempfile.gettempdir())/("TASSIAR_"+result["invoice_no"]+".html");path.write_text(page,encoding="utf-8");webbrowser.open(path.as_uri());return str(path)
+
+    def sales(self):
+        self.clear_area();self.heading("الفواتير والمبيعات","عرض الفواتير المسجلة واستعراض تفاصيلها")
+        bar=tk.Frame(self.area,bg=BG);bar.pack(fill="x");q=self.entry(bar);q.pack(side="right",fill="x",expand=True,ipady=8,padx=6)
+        tree=self.table([("id","ID",45),("invoice_no","رقم الفاتورة",190),("created_at","التاريخ",150),("customer","الزبون",160),("total","الإجمالي",100),("paid","المدفوع",100),("due","المتبقي",100)],[])
+        def load():
+            tree.delete(*tree.get_children())
+            for r in self.s.list_sales(self.user,q.get()):tree.insert("","end",iid=str(r["id"]),values=(r["id"],r["invoice_no"],r["created_at"],r["customer"],r["total"],r["paid"],r["due"]))
+        def detail():
+            if not tree.selection():return
+            sid=int(tree.selection()[0]);items=self.s.sale_items(self.user,sid)
+            messagebox.showinfo("تفاصيل الفاتورة","\n".join(f'{x["product_name"]} × {x["quantity"]} = {x["line_total"]} دج' for x in items))
+        self.button(bar,"بحث",load).pack(side="right");self.button(bar,"تفاصيل الفاتورة",detail,True).pack(side="left");q.bind("<Return>",lambda _:load());load()
+
+    def parties(self,kind):
+        customer=kind=="customer";title="الزبائن" if customer else "الموردون"
+        self.clear_area();self.heading(title,"إدارة بيانات الأطراف والأرصدة المستحقة")
+        bar=tk.Frame(self.area,bg=BG);bar.pack(fill="x")
+        q=self.entry(bar);q.pack(side="right",fill="x",expand=True,ipady=8,padx=6)
+        tree=self.table([("id","ID",45),("name","الاسم",240),("phone","الهاتف",140),("address","العنوان",220),("balance","الرصيد",130)],[])
+        def load():
+            tree.delete(*tree.get_children())
+            for r in self.s.list_parties(self.user,kind,q.get()):tree.insert("","end",iid=str(r["id"]),values=(r["id"],r["name"],r["phone"],r["address"],r["balance"]))
+        def add():
+            fields=[("name","الاسم","","text"),("phone","الهاتف","","text"),("address","العنوان","","text"),("opening_balance","الرصيد الافتتاحي","0","text")]
+            self.dialog("إضافة "+("زبون" if customer else "مورد"),fields,lambda d:(self.s.add_party(self.user,kind,d["name"],d["phone"],d["address"],d["opening_balance"]),load()))
+        def pay():
+            if not tree.selection():return
+            pid=int(tree.selection()[0])
+            self.dialog("تسجيل تسديد",[("amount","المبلغ","0","text"),("method","طريقة الدفع","نقدي","text")],
+              lambda d:(self.s.record_customer_payment(self.user,pid,int(d["amount"]),d["method"]) if customer else self.s.record_supplier_payment(self.user,pid,int(d["amount"]),d["method"]),load()))
+        self.button(bar,"بحث",load).pack(side="right");self.button(bar,"إضافة",add,True).pack(side="left",padx=3);self.button(bar,"تسجيل تسديد",pay).pack(side="left",padx=3);load()
+
+    def purchases(self):
+        self.clear_area();self.heading("المشتريات","تسجيل فاتورة شراء وتحديث المخزون تلقائياً")
+        bar=tk.Frame(self.area,bg=BG);bar.pack(fill="x")
+        def add():
+            products=self.s.list_products(self.user)
+            if not products:messagebox.showwarning("تنبيه","أضف المنتجات أولاً.");return
+            suppliers=self.s.list_parties(self.user,"supplier")
+            fields=[("product_id","رقم المنتج",str(products[0]["id"]),"text"),("quantity","الكمية","1","text"),("unit_cost","تكلفة الوحدة","0","text"),("supplier_id","رقم المورد (اختياري للدفع النقدي)","","text"),("paid","المبلغ المدفوع","0","text"),("discount","التخفيض","0","text")]
+            def save(d):
+                sid=int(d["supplier_id"]) if d["supplier_id"].strip() else None
+                self.s.create_purchase(self.user,[{"product_id":int(d["product_id"]),"quantity":int(d["quantity"]),"unit_cost":int(d["unit_cost"])}],sid,int(d["paid"]),int(d["discount"]))
+                load()
+            self.dialog("فاتورة شراء",fields,save)
+        self.button(bar,"تسجيل فاتورة شراء",add,True).pack(side="left")
+        tree=self.table([("id","ID",45),("purchase_no","رقم الشراء",190),("created_at","التاريخ",150),("supplier","المورد",200),("total","الإجمالي",100),("paid","المدفوع",100),("due","المتبقي",100)],[])
+        def load():
+            tree.delete(*tree.get_children())
+            for r in self.s.list_purchases(self.user):tree.insert("","end",iid=str(r["id"]),values=(r["id"],r["purchase_no"],r["created_at"],r["supplier"],r["total"],r["paid"],r["due"]))
+        load()
+
+    def expenses(self):
+        self.clear_area();self.heading("المصاريف","تسجيل المصاريف التشغيلية وربطها بالتقارير")
+        bar=tk.Frame(self.area,bg=BG);bar.pack(fill="x")
+        def add():
+            fields=[("category","التصنيف","عام","text"),("description","الوصف","","text"),("amount","المبلغ","0","text"),("payment_method","طريقة الدفع","نقدي","text")]
+            self.dialog("إضافة مصروف",fields,lambda d:(self.s.add_expense(self.user,d["category"],d["description"],int(d["amount"]),d["payment_method"]),load()))
+        self.button(bar,"إضافة مصروف",add,True).pack(side="left")
+        tree=self.table([("id","ID",45),("expense_date","التاريخ",160),("category","التصنيف",160),("description","الوصف",300),("amount","المبلغ",120),("payment_method","الدفع",100)],[])
+        def load():
+            tree.delete(*tree.get_children())
+            for r in self.s.list_expenses(self.user):tree.insert("","end",iid=str(r["id"]),values=(r["id"],r["expense_date"],r["category"],r["description"],r["amount"],r["payment_method"]))
+        load()
+
+    def cash(self):
+        self.clear_area();self.heading("الصندوق","فتح وردية نقدية ومطابقة الرصيد الفعلي")
+        row=tk.Frame(self.area,bg=BG);row.pack(fill="x",pady=12)
+        self.button(row,"فتح الصندوق",lambda:self.dialog("فتح الصندوق",[("opening","الرصيد الافتتاحي","0","text")],lambda d:(self.s.open_cash(self.user,int(d["opening"])),messagebox.showinfo("تم","تم فتح الصندوق."))),True).pack(side="right",padx=4)
+        self.button(row,"إغلاق الصندوق ومطابقته",lambda:self.dialog("إغلاق الصندوق",[("closing","النقد الموجود فعلياً","0","text")],self.close_cash)).pack(side="right",padx=4)
+        tk.Label(self.area,text="تُسجل المبيعات النقدية والمشتريات والمصاريف النقدية في حركة الصندوق عند وجود وردية مفتوحة.",bg=BG,fg=MUTED,anchor="e").pack(fill="x",pady=20)
+    def close_cash(self,d):
+        r=self.s.close_cash(self.user,int(d["closing"]))
+        messagebox.showinfo("نتيجة المطابقة",f'الرصيد المتوقع: {r["expected"]:,} دج\nالفعلي: {r["closing"]:,} دج\nالفرق: {r["difference"]:,} دج')
+
+    def reports(self):
+        self.clear_area();self.heading("التقارير والأرباح","حدد الفترة؛ صافي الربح هنا تقدير تشغيلي قبل الضرائب والتكاليف غير المسجلة")
+        form=tk.Frame(self.area,bg=BG);form.pack(fill="x")
+        start=self.field(form,"من تاريخ (YYYY-MM-DD)","2000-01-01");end=self.field(form,"إلى تاريخ (YYYY-MM-DD)","2999-12-31")
+        result=tk.Frame(self.area,bg=PANEL,padx=20,pady=20);result.pack(fill="x",pady=18)
+        def run():
+            try:
+                d=self.s.report_summary(self.user,start.get(),end.get())
+                for w in result.winfo_children():w.destroy()
+                labels=[("عدد الفواتير",d["invoices"]),("المبيعات",d["revenue"]),("تكلفة البضاعة المباعة",d["cost_of_goods"]),("مجمل الربح",d["gross_profit"]),("المصاريف المسجلة",d["expenses"]),("صافي الربح التقديري",d["estimated_net_profit"]),("المبالغ المحصلة",d["collected"]),("المشتريات",d["purchases"])]
+                for i,(k,v) in enumerate(labels):
+                    tk.Label(result,text=k,bg=PANEL,fg=MUTED).grid(row=i//2,column=1-i%2,sticky="e",padx=18,pady=9)
+                    tk.Label(result,text=f"{v:,}"+(" دج" if isinstance(v,int) else ""),bg=PANEL,fg=ACCENT,font=("Segoe UI",13,"bold")).grid(row=i//2,column=1-i%2,sticky="w",padx=18,pady=9)
+                self.report_data=d
+            except (BusinessError,ValueError) as e:messagebox.showerror("خطأ",str(e))
+        self.button(form,"إنشاء التقرير",run,True).pack(anchor="w",pady=8);self.report_data=None
+
+    def users(self):
+        self.clear_area();self.heading("المستخدمون والصلاحيات","المدير يدير الحسابات؛ لا تشارك حساب المدير مع البائعين")
+        bar=tk.Frame(self.area,bg=BG);bar.pack(fill="x")
+        tree=self.table([("id","ID",45),("username","اسم المستخدم",160),("full_name","الاسم",220),("role","الدور",130),("active","نشط",80)],[])
+        def load():
+            tree.delete(*tree.get_children())
+            for r in self.s.list_users(self.user):tree.insert("","end",iid=str(r["id"]),values=(r["id"],r["username"],r["full_name"],r["role"],"نعم" if r["active"] else "لا"))
+        def add():
+            self.dialog("إضافة مستخدم",[("username","اسم المستخدم","","text"),("full_name","الاسم الكامل","","text"),("password","كلمة المرور — 12 حرفاً على الأقل","","password"),("role","الدور (manager/seller/stock/accountant)","seller","text")],lambda d:(self.s.create_user(self.user,d["username"],d["full_name"],d["password"],d["role"]),load()))
+        def toggle():
+            if not tree.selection():return
+            uid=int(tree.selection()[0])
+            if uid==self.user["id"]:messagebox.showwarning("تنبيه","لا يمكنك تعطيل حسابك الحالي.");return
+            current=self.s.list_users(self.user);row=next(x for x in current if x["id"]==uid)
+            self.s.set_user_active(self.user,uid,not bool(row["active"]));load()
+        self.button(bar,"إضافة مستخدم",add,True).pack(side="left",padx=3);self.button(bar,"تفعيل / تعطيل",toggle).pack(side="left",padx=3);load()
+
+    def backups(self):
+        self.clear_area();self.heading("النسخ الاحتياطي والاستعادة","النسخ مشفر بكلمة مرور مستقلة؛ احتفظ بها خارج الجهاز")
+        self.button(self.area,"إنشاء نسخة احتياطية مشفرة",self.backup_create,True).pack(anchor="e",pady=8)
+        self.button(self.area,"استعادة نسخة احتياطية",self.backup_restore).pack(anchor="e",pady=8)
+        tk.Label(self.area,text="تحذير: الاستعادة تستبدل قاعدة البيانات الحالية. أنشئ نسخة من الحالة الحالية أولاً.",bg=BG,fg=RED,anchor="e").pack(fill="x",pady=16)
+    def backup_create(self):
+        path=filedialog.asksaveasfilename(defaultextension=".tassiar",filetypes=[("TASSIAR encrypted backup","*.tassiar")])
+        if not path:return
+        password=simpledialog.askstring("تشفير النسخة","أدخل كلمة مرور قوية من 12 حرفاً على الأقل:",show="•",parent=self)
+        if not password:return
+        try:create_encrypted_backup(self.db.path,path,password);messagebox.showinfo("تم","تم إنشاء النسخة الاحتياطية المشفرة.")
+        except Exception as e:messagebox.showerror("فشل النسخ",str(e))
+    def backup_restore(self):
+        path=filedialog.askopenfilename(filetypes=[("TASSIAR encrypted backup","*.tassiar")])
+        if not path:return
+        if not messagebox.askyesno("تأكيد الاستعادة","سيتم استبدال قاعدة البيانات الحالية. هل أنشأت نسخة احتياطية منها؟"):return
+        password=simpledialog.askstring("فك التشفير","أدخل كلمة مرور النسخة:",show="•",parent=self)
+        if not password:return
+        try:
+            restore_encrypted_backup(path,self.db.path,password)
+            messagebox.showinfo("تم","تمت الاستعادة. أعد تشغيل البرنامج.");self.destroy()
+        except Exception as e:messagebox.showerror("فشل الاستعادة",str(e))
+
